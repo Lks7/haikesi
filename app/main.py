@@ -1,0 +1,823 @@
+"""主程序：进对局后按热键，识别当前刷出的三张强化卡，给出该拿的顺序 + 出装。
+
+运行：
+    python -m app.main                # 带浮窗，等热键
+    python -m app.main --setup        # 只打开按键设置
+    python -m app.main --once         # 识别一次就退出（调试用）
+    python -m app.main --demo         # 不进游戏，直接弹一块真浮窗看效果
+
+默认热键（可在设置窗里改，也可用 F8 随时打开设置）：
+    F6 识别三张卡    F7 收起    F8 设置    F9 标定截图
+"""
+
+from __future__ import annotations
+
+import ctypes
+import queue
+import random
+import sys
+import threading
+import time
+
+from . import build as build_data
+from . import capture, detect, game
+from . import ai as ai_mod
+from . import config as config_mod
+from . import match, ocr
+from . import score as scoring
+from .catalog import Catalog
+from .config import Config
+from .hotkeys import Hotkeys
+from .layout import load_layout, name_rects
+from .overlay import BLUE, DIM, GOLD, GREY, RED, TEAL, WHITE, Overlay, auto_scale
+from .panel import ControlPanel
+
+DATA = config_mod.DATA
+ROOT = config_mod.ROOT
+LAYOUT_FILE = DATA / "layout.json"
+DEBUG_DIR = DATA / "debug"
+LOG_FILE = DATA / "run.log"
+
+HIDE_AFTER = 25.0   # 浮窗自动收起时间（配置里可改）
+
+# 语义 tone -> 颜色。渲染层只认 tone，换配色时不用改业务代码。
+TONE = {
+    "title": GOLD,
+    "hot": TEAL,
+    "rec": WHITE,
+    "reason": GREY,
+    "ai": BLUE,
+    "label": DIM,
+    "sub": GREY,
+    "faint": DIM,
+    "warn": RED,
+}
+
+
+def log(msg: str) -> None:
+    """打包成无控制台程序后 stdout 是 None，print 会炸，日志必须落盘。"""
+    line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+    try:
+        print(line, flush=True)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        if LOG_FILE.exists() and LOG_FILE.stat().st_size > 400_000:
+            LOG_FILE.replace(LOG_FILE.with_name("run.old.log"))
+        with LOG_FILE.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def alert(text: str, title: str = "海克斯大乱斗助手") -> None:
+    """没有控制台时，出问题必须能让人看见。"""
+    try:
+        ctypes.windll.user32.MessageBoxW(None, text, title, 0x00000010)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+_MUTEX = None
+
+
+def is_admin() -> bool:
+    """游戏以管理员启动时，普通权限进程注册的热键会被系统拦掉——要先知道自己几斤几两。"""
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def claim_single_instance(name: str = "ARAMMayhemHelper") -> bool:
+    """双击两次会起两个进程，第二个注册热键必然失败——不如直接拦住。
+
+    互斥体句柄要一直持有，所以存在模块级变量里；进程退出时系统自动释放。
+    """
+    global _MUTEX
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        _MUTEX = k32.CreateMutexW(None, False, f"Local\\{name}")
+        return ctypes.get_last_error() != 183    # ERROR_ALREADY_EXISTS
+    except Exception:  # noqa: BLE001
+        return True
+
+
+class App:
+    def __init__(self, catalog: Catalog, cfg: Config | None = None) -> None:
+        self.catalog = catalog
+        self.cfg = cfg or config_mod.load()
+        self.builds = build_data.BuildIndex()
+        self.layout = load_layout(LAYOUT_FILE)
+        self.overlay: Overlay | None = None
+        self.hotkeys: Hotkeys | None = None
+        self.panel: ControlPanel | None = None
+        self.events: queue.Queue = queue.Queue()
+        self.state: game.SelfState | None = None
+        self.busy = False
+        self._last_auto = 0.0
+        self._last_shown = 0.0
+        self._cooldown = 0.0
+        self._last_keys: frozenset | None = None
+        # ---- AI 解释 ----
+        self._ai_mem: dict[str, dict[str, str]] = {}   # 指纹 -> {api: 解释}
+        self._ai_flying = ""                           # 正在问的那一组
+        self._ai_fp = ""                               # 当前浮窗是哪一组
+        self._last_cards: list = []
+        self._last_cost = 0.0
+        self._miss_saved = 0.0
+        self._last_payload: list[dict] | None = None   # 改字号后原样重画用
+
+    # ---------- 小工具 ----------
+    @staticmethod
+    def _msg(text: str, tone: str = "sub") -> list[dict]:
+        return [{"text": text, "tone": tone, "size": 14}]
+
+    def _refresh_state(self) -> None:
+        """同步补读一次对局数据。
+
+        自动识别可能在 poll_game 第一次轮询之前就触发，那时 state 还是 None，
+        结果就会写成"未知英雄"——补读一次能消掉这个空窗。
+        """
+        try:
+            self.state = game.read_self_state()
+        except game.NotInGame:
+            self.state = None
+        except Exception:  # noqa: BLE001
+            self.state = None
+
+    def _champion(self):
+        if self.state is None:
+            self._refresh_state()
+        if self.state is None:
+            return None
+        # 顺序很重要：中文客户端的 championName 是"上古领主"这种本地化名，
+        # 而表里只有英文 key，所以优先用 rawChampionName 剥出来的 key。
+        for cand in (self.state.champion_key, self.state.raw_champion, self.state.champion):
+            champ = self.catalog.champion_by_any(cand)
+            if champ is not None:
+                return champ
+        return None
+
+    def _state_line(self) -> str:
+        """给日志用的一行对局摘要，排查"没读到英雄"时看这个。"""
+        s = self.state
+        if s is None:
+            return "2999 未连上（不在对局或客户端未开放本地接口）"
+        return f"英雄 {s.champion_key or '?'} / {s.champion or '?'} 等级 {s.level}"
+
+    def _grab_client(self):
+        hwnd = capture.find_game_window()
+        if not hwnd:
+            return None
+        x, y, w, h = capture.client_rect(hwnd)
+        return capture.grab(x, y, w, h), w, h
+
+    # ---------- 识别 ----------
+    def _scan_layout(self, frame: bytes, w: int, h: int) -> list:
+        """按已标定的三个框分别识别。只在自动定位凑不齐时用。"""
+        found = []
+        for rect in name_rects(w, h, self.layout):
+            try:
+                sub = capture.crop(frame, w, rect.x, rect.y, rect.w, rect.h)
+                text = ocr.recognize(sub, rect.w, rect.h)
+            except Exception:  # noqa: BLE001
+                continue
+            res = match.match_one(text, self.catalog)
+            if res.confident and res.best is not None:
+                found.append(res.best)
+        return found
+
+    def _rescan_slots(self, frame: bytes, w: int, h: int, cards) -> list:
+        """凑不齐三张时，把缺的那张所在的区域单独裁出来重新识别。
+
+        整屏识别失败的那张，往往是卡名压在竖条切割线上被切成了两半
+        （左边那条少尾字、右边那条少首字），整屏再扫一遍结果只会一模一样。
+        而单独裁一小块：框里没有切割线、字相对视野更大，识别率明显更高。
+        代价只在失败路径上——正常认出三张时完全不跑这段。
+        """
+        from .detect import Card
+        from .ocr import OcrBox
+
+        out: list = []
+        seen = {c.aug.api for c in cards}
+        for x, y, rw, rh in detect.expected_rects(cards, w, h):
+            if len(cards) + len(out) >= 3:
+                break
+            try:
+                sub = capture.crop(frame, w, x, y, rw, rh)
+                text = ocr.recognize(sub, rw, rh)
+            except Exception as exc:  # noqa: BLE001
+                log(f"补认失败（{x},{y} {rw}x{rh}）：{exc}")
+                continue
+            res = match.match_one(text, self.catalog)
+            if not res.confident or res.best is None or res.best.api in seen:
+                continue
+            seen.add(res.best.api)
+            out.append(Card(res.best, OcrBox(text, x, y, rw, rh), res.score))
+            log(f"定点补认：{res.best.name}（相似度 {res.score:.2f}，框 {rw}x{rh}）")
+        return out
+
+    def _detect(self):
+        """抓一帧 → 找出这一轮的三张卡。返回 (cards, cost_ms, 错误文案)。"""
+        hwnd = capture.find_game_window()
+        if not hwnd:
+            return None, 0.0, "没找到对局窗口。确认游戏是【无边框】窗口模式，并且已经在局内。"
+        try:
+            x, y, w, h = capture.client_rect(hwnd)
+            frame = capture.grab(x, y, w, h)
+        except Exception as exc:  # noqa: BLE001
+            return None, 0.0, f"抓屏失败：{exc}"
+
+        t0 = time.perf_counter()
+        try:
+            # 一定是 recognize_frame（分竖条），不是 recognize_boxes：4K 整帧一次喂进去，
+            # 卡名一个字都读不出来。原因见 ocr.py 里的注释。
+            boxes = ocr.recognize_frame(frame, w, h)
+        except Exception as exc:  # noqa: BLE001
+            return None, 0.0, f"OCR 出错：{exc}"
+        cards = detect.find_cards(boxes, self.catalog, w, h)
+
+        # 只有两张时定点补认：按已知两张的位置反推第三张在哪，只把那一小块
+        # 重新识别一次。整屏再扫一遍是没用的——切坏它的就是竖条切割线。
+        # 只认出一张时不补：那时连卡组在哪都定不下来，试几个方向的代价远大于收益。
+        if len(cards) == 2:
+            got = self._rescan_slots(frame, w, h, cards)
+            if got:
+                cards = sorted(list(cards) + got, key=lambda c: c.box.cx)[:3]
+        cost = (time.perf_counter() - t0) * 1000
+
+        # 自动定位凑不齐时，退回"按标定框逐块识别"——小块识别更准，但要先标定过。
+        # 定点补认已经试过还不行才走这条，并且张数封顶三张（多出来的一定是误认）。
+        if len(cards) < 3 and LAYOUT_FILE.exists():
+            extra = [a for a in self._scan_layout(frame, w, h) if a.api not in {c.aug.api for c in cards}]
+            if extra:
+                from .detect import Card
+                from .ocr import OcrBox
+
+                dummy = OcrBox("", 0, 0, 1, 1)
+                cards = (list(cards) + [Card(a, dummy, 1.0) for a in extra])[:3]
+        if 0 < len(cards) < 3:
+            self._dump_miss(frame, w, h, boxes, cards)
+        return cards, cost, None
+
+    def _dump_miss(self, frame: bytes, w: int, h: int, boxes, cards) -> None:
+        """凑不齐三张时，把这一帧和整屏 OCR 结果一起存下来。
+
+        "只认出两张"靠猜是猜不出来的：可能是字没读出、可能是读出来被过滤、
+        也可能是匹配分不够。只有图和框才能分辨，所以留一份现场。
+        一分钟最多存一份，免得对着一屏卡刷几十张图。
+        """
+        now = time.time()
+        if now - self._miss_saved < 60:
+            return
+        self._miss_saved = now
+        try:
+            DEBUG_DIR.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%H%M%S")
+            png = DEBUG_DIR / f"miss_{stamp}.png"
+            capture.save_bgra_png(str(png), frame, w, h)
+            lines = [
+                f"图像 {w}x{h}　认出 {len(cards)} 张："
+                f"{'、'.join(c.aug.name for c in cards)}",
+                f"阈值 MIN_CHARS={detect.MIN_CHARS} MAX_CHARS={detect.MAX_CHARS} "
+                f"MAX_W={w * detect.MAX_WIDTH_RATIO:.0f}",
+                "--- 整屏 OCR 的每一行 ---",
+            ]
+            for b in sorted(boxes, key=lambda d: (d.cy, d.cx)):
+                res = match.match_one(b.text, self.catalog)
+                best = f"→ {res.best.name} {res.score:.2f}/{res.margin:.2f}" if res.best else "→ 无"
+                lines.append(f"[{b.x},{b.y} {b.w}x{b.h}] 「{b.text}」 {best}")
+            png.with_suffix(".txt").write_text("\n".join(lines), encoding="utf-8")
+            log(f"只认出 {len(cards)} 张，现场已存 data/debug/{png.name}（附同名 .txt）")
+        except Exception as exc:  # noqa: BLE001
+            log(f"存现场失败：{exc}")
+
+    @staticmethod
+    def _ai_fingerprint(champ, offered) -> str:
+        ids = ",".join(sorted(a.api for a in offered if a.api))
+        return f"{champ.key if champ else '?'}|{ids}"
+
+    def _kick_ai(self, fp: str, champ, recs) -> None:
+        """把"问 AI"扔到后台线程，绝不阻塞识别与浮窗。"""
+        if not self.cfg.ai_ready or not recs:
+            return
+        if fp in self._ai_mem or fp == self._ai_flying:
+            return
+        self._ai_flying = fp
+        threading.Thread(target=self._ai_worker, args=(fp, champ, recs), daemon=True).start()
+
+    def _ai_worker(self, fp: str, champ, recs) -> None:
+        cfg = ai_mod.AiConfig.of(self.cfg)
+        try:
+            reasons = ai_mod.explain_cached(cfg, champ, recs, self.builds.version)
+        except Exception as exc:  # noqa: BLE001
+            log(f"AI 解释失败：{exc}")
+            reasons = {}
+        self.events.put(("ai", (fp, reasons)))
+
+    def _handle_ai(self, fp: str, reasons: dict[str, str]) -> None:
+        """AI 结果回到主线程：存下来，如果这一组还在显示就原地刷新。"""
+        self._ai_flying = ""
+        if not reasons:
+            log("AI 没有返回解释（检查 key / 模型名 / 网络，上面一行是具体错误）")
+            return
+        self._ai_mem[fp] = reasons
+        if len(self._ai_mem) > 60:
+            for k in list(self._ai_mem)[:20]:
+                self._ai_mem.pop(k, None)
+        log(f"AI 解释到了：{len(reasons)} 条")
+        if fp == self._ai_fp and self._last_cards and self.overlay and self.overlay.visible:
+            self.emit(self._lines(self._last_cards, self._last_cost, reasons))
+
+    def _lines(self, cards, cost: float, ai: dict[str, str] | None = None) -> list[dict]:
+        champ = self._champion()
+        offered = [c.aug for c in cards]
+        recs = scoring.recommend(offered, champ, owned=[], catalog=self.catalog)
+        fp = self._ai_fingerprint(champ, offered)
+        self._ai_fp = fp
+        self._last_cards, self._last_cost = cards, cost
+        reasons = ai if ai is not None else self._ai_mem.get(fp, {})
+        rnd = self.state.augment_round if self.state else "?"
+        title = f"{champ.cn if champ else '未知英雄'} · 第 {rnd} 轮强化"
+        lines: list[dict] = [{"text": title, "tone": "title", "size": 17}]
+        if champ is None:
+            why = (
+                "2999 没连上（不在对局，或客户端没开放本地接口）"
+                if self.state is None
+                else f"英雄名对不上表：{self.state.champion or self.state.raw_champion or '空'}"
+            )
+            lines.append({"text": f"未识别英雄：{why}", "tone": "warn", "size": 12})
+            lines.append({"text": "排序只能按全英雄通用强度", "tone": "faint", "size": 11})
+        elif len(cards) < 3:
+            lines.append({
+                "text": f"只认出 {len(cards)} 张：另 {3 - len(cards)} 张字没读全，已定点补认一次仍失败，点【识别】可再试",
+                "tone": "faint", "size": 12,
+            })
+        lines.extend(scoring.format_panel_lines(recs, reasons))
+        lines.append({"text": f"识别用时 {cost:.0f}ms", "tone": "faint", "size": 11})
+        # 出装必须挂在英雄上，没有英雄就没有这条数据源。
+        # 但"整块消失"会让人以为功能坏了，所以缺的时候也写清楚缺什么。
+        if champ is not None:
+            bl = self.builds.get(champ.key) or self.builds.get(champ.id)
+            if bl:
+                lines.extend(bl.panel_lines(self.builds.version))
+            else:
+                lines.append({"text": "出装　op.gg 没有这个英雄的数据", "tone": "faint", "size": 12})
+        else:
+            lines.append({"text": "出装　要先认出英雄才能给", "tone": "faint", "size": 12})
+        self._kick_ai(fp, champ, recs)
+        return lines
+
+    def scan(self) -> list[dict]:
+        cards, cost, err = self._detect()
+        if err:
+            return self._msg(err, "warn")
+        if not cards:
+            hint = "没看到强化卡。确认三张卡已经刷出来（还没选），且游戏在无边框窗口模式下。"
+            if not LAYOUT_FILE.exists():
+                hint += f"\n还认不出来就按 {self.cfg.hotkey_calibrate} 存一张截图，把图发我调定位。"
+            return self._msg(hint, "warn")
+        return self._lines(cards, cost)
+
+    def auto_tick(self) -> None:
+        """自动模式：隔一会儿扫一次，三张都认出来且跟上次不同才弹。
+
+        为什么不是"一有字就弹"：卡面会停留好几秒，同一个组合会被反复扫到十几次，
+        每次都弹一遍等于屏幕一直在闪。用强化 id 的集合做指纹，同一组只弹一次。
+        """
+        if not self.cfg.auto_scan or self.busy:
+            return
+        now = time.time()
+        if now < self._cooldown:
+            return
+        if now - self._last_auto < max(0.8, float(self.cfg.auto_interval)):
+            return
+        self._last_auto = now
+        if not capture.find_game_window():
+            return
+
+        self.busy = True
+        try:
+            cards, cost, err = self._detect()
+        finally:
+            self.busy = False
+        # 两张也弹：只认出两张时什么都不弹，人会以为功能坏了。
+        # 一张都不认才是真的没看到卡（或者不在选卡界面）。
+        if err or not cards or len(cards) < 2:
+            return
+
+        key = frozenset(c.aug.api for c in cards)
+        if key == self._last_keys and now - self._last_shown < 120:
+            return
+        self._last_keys = key
+        self._last_shown = now
+        # 卡面会停留好几秒。弹过之后先歇一会儿，别对着同一屏反复 OCR 白烧 CPU
+        self._cooldown = now + 6.0
+        log(f"自动认出 {len(cards)} 张：{'、'.join(c.aug.name for c in cards)}（{cost:.0f}ms）")
+        self.emit(self._lines(cards, cost))
+
+    # ---------- 输出 ----------
+    def emit(self, lines: list[dict], keep: float | None = None) -> None:
+        for ln in lines:
+            log(ln["text"])
+        if self.overlay is None:
+            return
+        payload = [
+            {
+                "text": ln["text"],
+                "color": TONE.get(ln.get("tone", "sub"), GREY),
+                "size": ln.get("size", 14),
+                "icon": ln.get("icon"),
+            }
+            for ln in lines
+        ]
+        self._last_payload = payload
+        self.overlay.show(payload, keep if keep is not None else float(self.cfg.show_seconds))
+
+    def say(self, text: str, tone: str = "sub", keep: float = 6.0) -> None:
+        self.emit([{"text": text, "tone": tone, "size": 13}], keep=keep)
+
+    # ---------- 字号 ----------
+    def bump_scale(self, delta: float) -> None:
+        """游戏里字太小/太大时的即时调节：改倍数 → 存盘 → 原地重画。
+
+        为什么要存盘：调好的值下次启动还得是它。写 0 表示回到自动。
+        """
+        if self.overlay is None:
+            return
+        cur = float(getattr(self.overlay, "scale", 1.0))
+        new = round(max(0.8, min(3.0, cur + delta)), 2)
+        if abs(new - cur) < 0.005:
+            return
+        self.cfg.font_scale = new
+        got = self.overlay.set_scale(new)
+        try:
+            config_mod.save(self.cfg)
+        except Exception as exc:  # noqa: BLE001
+            log(f"字号没存上：{exc}")
+        log(f"浮窗字号 {got:.2f}×")
+        # 把刚才那块内容按新字号重画一遍，让人立刻看到差别
+        if self._last_payload:
+            self.overlay.show(self._last_payload, 6)
+        else:
+            self.say(f"字号 {got:.2f}×", "hot", 4)
+
+    # ---------- 标定 ----------
+    def calibrate(self) -> None:
+        """把当前画面和"程序以为的卡名框"存成图，用来判断定位准不准。"""
+        got = self._grab_client()
+        if got is None:
+            self.say("没找到对局窗口，标定需要先进对局", "warn", 8)
+            return
+        frame, w, h = got
+        DEBUG_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            capture.save_bgra_png(str(DEBUG_DIR / "calib_full.png"), frame, w, h)
+            rects = name_rects(w, h, self.layout)
+            marked = frame
+            for r in rects:
+                marked = capture.draw_rect(marked, w, r.x, r.y, r.w, r.h)
+            capture.save_bgra_png(str(DEBUG_DIR / "calib_boxes.png"), marked, w, h)
+            for i, r in enumerate(rects, 1):
+                sub = capture.crop(frame, w, r.x, r.y, r.w, r.h)
+                capture.save_bgra_png(str(DEBUG_DIR / f"card_{i}.png"), sub, r.w, r.h)
+        except Exception as exc:  # noqa: BLE001
+            self.say(f"存图失败：{exc}", "warn", 8)
+            return
+
+        # 顺手报一下这次自动定位认出了什么，比看图更直观
+        try:
+            cards = detect.find_cards(ocr.recognize_frame(frame, w, h), self.catalog, w, h)
+            names = "、".join(c.aug.name for c in cards) or "无"
+        except Exception:  # noqa: BLE001
+            names = "（OCR 失败）"
+        log(f"标定截图已存，自动定位到：{names}")
+        self.say(f"截图已存 data/debug（自动定位：{names}）", "sub", 8)
+
+    # ---------- 常驻控制条 ----------
+    def _panel_action(self, action: str) -> None:
+        """控制条在自己的线程里跑消息循环，动作统一丢回主循环处理。
+
+        直接在这里调 scan() 会跨线程动浮窗和 OCR，出问题很难查；
+        排队进 events 就跟热键走同一条路径了。
+        """
+        self.events.put(("panel", action))
+
+    def _save_panel_pos(self, x: int, y: int) -> None:
+        self.cfg.panel_x, self.cfg.panel_y = int(x), int(y)
+        try:
+            config_mod.save(self.cfg)
+        except Exception as exc:  # noqa: BLE001
+            log(f"控制条位置没存上：{exc}")
+
+    def _save_overlay_pos(self, x: int, y: int) -> None:
+        self.cfg.overlay_x, self.cfg.overlay_y = int(x), int(y)
+        try:
+            config_mod.save(self.cfg)
+        except Exception as exc:  # noqa: BLE001
+            log(f"浮窗位置没存上：{exc}")
+        log(f"浮窗已移动到 {x},{y}（已记住）")
+
+    # ---------- 设置 ----------
+    def _drain_events(self) -> None:
+        """设置窗是阻塞的，期间按的键全堆在队列里，不清掉关窗后会连续触发一串动作。"""
+        while True:
+            try:
+                kind, payload = self.events.get_nowait()
+            except queue.Empty:
+                return
+            if kind == "log":
+                log(payload)
+
+    def open_settings(self) -> None:
+        if self.overlay:
+            self.overlay.hide()
+        if self.panel:
+            self.panel.hide()          # 控制条是置顶的，盖在设置窗上会挡住按钮
+        from .settings_win import SettingsWindow
+
+        try:
+            new = SettingsWindow(self.cfg).show_blocking()
+        except Exception as exc:  # noqa: BLE001
+            log(f"设置窗打不开：{exc}")
+            alert(f"设置窗打不开：{exc}")
+            if self.panel:
+                self.panel.show()
+            return
+        if self.panel:
+            self.panel.show()
+        self._drain_events()
+        if new is None:
+            self.show_ready("设置未修改")
+            return
+        self.cfg = new
+        try:
+            config_mod.save(new)
+            log(f"配置已保存：{new.bindings}")
+        except Exception as exc:  # noqa: BLE001
+            log(f"配置保存失败：{exc}")
+        if self.hotkeys:
+            self.hotkeys.reload(new)
+        self.show_ready("设置已保存")
+
+    def toggle_auto(self) -> None:
+        self.cfg.auto_scan = not bool(self.cfg.auto_scan)
+        if self.panel:
+            self.panel.set_auto(self.cfg.auto_scan)
+        try:
+            config_mod.save(self.cfg)
+        except Exception as exc:  # noqa: BLE001
+            log(f"自动识别开关没存上：{exc}")
+        if self.cfg.auto_scan:
+            self._last_keys = None       # 重新打开时允许同一组再弹一次
+            self.say("自动识别：开（卡刷出来自己弹）", "hot", 6)
+        else:
+            self.say("自动识别：关（只在你点【识别】时扫）", "sub", 6)
+        log(f"自动识别 = {self.cfg.auto_scan}")
+
+    def show_ready(self, extra: str = "") -> None:
+        if self.overlay is None:
+            return
+        b = self.cfg.bindings
+        auto = "自动识别：开（卡一刷出来就弹）" if self.cfg.auto_scan else "自动识别：关（点【识别】才扫）"
+        lines = [
+            {"text": "海克斯大乱斗助手 · 已就绪", "tone": "title", "size": 16},
+            {
+                "text": f"{b['scan']} 识别　{b['hide']} 收起　{b['setup']} 设置　{b['calibrate']} 标定",
+                "tone": "sub",
+                "size": 13,
+            },
+            {"text": auto, "tone": "hot", "size": 12},
+            {"text": "热键没反应就点顶部横条；这块结果浮窗可以直接拖动，位置会记住", "tone": "faint", "size": 12},
+        ]
+        if extra:
+            lines.append({"text": extra, "tone": "hot", "size": 12})
+        self.emit(lines, keep=7)
+
+    # ---------- 主循环 ----------
+    def poll_game(self) -> None:
+        prev_in, prev_key = None, ""
+        while True:
+            try:
+                self.state = game.read_self_state()
+            except game.NotInGame:
+                self.state = None
+            except Exception as exc:  # noqa: BLE001
+                if self.state is not None:
+                    log(f"读对局数据出错：{exc}")
+                self.state = None
+            in_game = self.state is not None
+            key = self.state.champion_key if self.state else ""
+            if in_game != prev_in:
+                log(("进入对局。" if in_game else "离开对局。") + self._state_line())
+                prev_in = in_game
+            if key and key != prev_key:
+                champ = self._champion()
+                if champ is None:
+                    log(f"英雄名对不上表：{self.state.champion!r} / {self.state.raw_champion!r}")
+                else:
+                    log(f"识别到英雄：{champ.cn}（{champ.key}）等级 {self.state.level}")
+                prev_key = key
+            time.sleep(2.0)
+
+    def scan_once(self) -> None:
+        if self.busy:
+            return
+        self.busy = True
+        if self.panel:
+            self.panel.set_busy(True)
+        try:
+            self.emit(self.scan())
+        except Exception as exc:  # noqa: BLE001
+            log(f"扫描出错：{exc}")
+            self.say(f"扫描出错：{exc}", "warn", 8)
+        finally:
+            self.busy = False
+            if self.panel:
+                self.panel.set_busy(False)
+
+    # ---------- 演示 ----------
+    def demo(self, key: str = "Aatrox", seconds: int = 600) -> int:
+        capture.set_dpi_aware()
+        champ = self.catalog.champion_by_any(key)
+        if champ is None:
+            log(f"找不到英雄 {key}")
+            return 2
+        stats = scoring.load_stats().get(str(champ.id)) or {}
+        cand = [a for a in self.catalog.augments if a.api in stats]
+        if len(cand) < 3:
+            cand = self.catalog.augments
+        offered = random.sample(cand, 3)
+        recs = scoring.recommend(offered, champ, owned=[], catalog=self.catalog)
+
+        self.overlay = Overlay().start()
+        if not self.overlay.hwnd:
+            log("浮窗创建失败")
+            return 1
+        lines: list[dict] = [{"text": f"{champ.cn} · 第 2 轮强化（演示）", "tone": "title", "size": 17}]
+        lines.extend(scoring.format_panel_lines(recs))
+        bl = self.builds.get(champ.key) or self.builds.get(champ.id)
+        if bl:
+            lines.extend(bl.panel_lines(self.builds.version))
+        self.emit(lines, keep=seconds)
+        log(f"浮窗已显示，{seconds} 秒后收起。Ctrl+C 退出。")
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            return 0
+
+    # ---------- 运行 ----------
+    def run(self, once: bool = False, use_ui: bool = True) -> int:
+        capture.set_dpi_aware()
+        ok, msg = ocr.available()
+        log(msg)
+        if not ok:
+            alert(msg)
+            return 1
+        log(f"词表 {len(self.catalog.augments)} 条强化 / {len(self.catalog.champions)} 个英雄")
+        log(f"出装库 {len(self.builds)} 个英雄（op.gg {self.builds.version or '未抓取'}）")
+        if self.cfg.ai_ready:
+            log(f"AI 解释：开（{self.cfg.ai_model} @ {self.cfg.ai_base_url}）")
+        else:
+            log("AI 解释：关（F8 里填接口地址 / 模型 / API Key 后自动启用）")
+        if not self.builds.version:
+            log("提示：data/builds.json 缺失，先跑 tools/fetch_builds.py")
+
+        if once:
+            t0 = time.perf_counter()
+            self._refresh_state()          # --once 不跑轮询线程，这里补读一次
+            log("对局接口：" + self._state_line())
+            self.emit(self.scan())
+            log(f"耗时 {(time.perf_counter() - t0) * 1000:.0f}ms")
+            return 0
+
+        threading.Thread(target=self.poll_game, daemon=True).start()
+
+        if not use_ui:
+            log("控制台模式：回车识别一次，q 退出。")
+            while True:
+                try:
+                    if input().strip().lower() == "q":
+                        return 0
+                except (EOFError, KeyboardInterrupt):
+                    return 0
+                self.scan_once()
+
+        # 字号：配置里 0 = 自动（按屏幕高度推）。4K 上不放大就是"有字但看不清"，
+        # 所以默认给一个跟分辨率匹配的倍数，玩家还能用控制条 A-/A+ 现场微调。
+        scale = float(self.cfg.font_scale) or auto_scale()
+        self.overlay = Overlay(scale=scale)
+        try:
+            sw, sh = ctypes.windll.user32.GetSystemMetrics(0), ctypes.windll.user32.GetSystemMetrics(1)
+        except Exception:  # noqa: BLE001
+            sw, sh = 0, 0
+        log(f"浮窗字号 {self.overlay.scale:.2f}×（屏幕 {sw}×{sh}）")
+        self.overlay.alpha = int(self.cfg.alpha)
+        # 浮窗默认可拖（不穿透），位置记住；config 里 overlay_pin=true 才恢复穿透。
+        self.overlay.pin = bool(self.cfg.overlay_pin)
+        if self.cfg.overlay_x >= 0 and self.cfg.overlay_y >= 0:
+            self.overlay.pos = (int(self.cfg.overlay_x), int(self.cfg.overlay_y))
+        self.overlay.on_move = self._save_overlay_pos
+        self.overlay.start()
+        if not self.overlay.hwnd:
+            log("浮窗创建失败，改用控制台模式")
+            alert("浮窗创建失败，请改用命令行模式查看日志")
+            return 1
+
+        self.hotkeys = Hotkeys(self.cfg, self.events).start()
+        log("已启动，等待热键")
+
+        # 常驻控制条：热键在游戏里不一定收得到（游戏进程权限更高时会被系统拦），
+        # 所以必须有一条"看得见、点得到"的路。
+        self.panel = ControlPanel(self.cfg, on_action=self._panel_action, on_move=self._save_panel_pos).start()
+        if self.panel.hwnd:
+            log("控制条已显示：屏幕顶部，可拖动，点【识别】就能用")
+        else:
+            log("控制条创建失败，只能靠热键")
+        if not is_admin():
+            log("当前以普通权限运行；若游戏是管理员启动的，热键可能被拦，用控制条点【识别】")
+
+        self.show_ready()
+
+        running = True
+        while running:
+            try:
+                kind, payload = self.events.get(timeout=0.25)
+            except queue.Empty:
+                pass
+            else:
+                if kind in ("hotkey", "panel"):
+                    if payload == "scan":
+                        self.scan_once()
+                    elif payload == "auto":
+                        self.toggle_auto()
+                    elif payload == "hide":
+                        self.overlay.hide()
+                    elif payload == "setup":
+                        self.open_settings()
+                    elif payload == "calibrate":
+                        self.calibrate()
+                    elif payload == "bigger":
+                        self.bump_scale(0.15)
+                    elif payload == "smaller":
+                        self.bump_scale(-0.15)
+                    elif payload == "quit":
+                        running = False
+                elif kind == "log":
+                    log(payload)
+                    self.say(payload, "warn", 10)
+                elif kind == "ready":
+                    log(f"热键已注册：{payload}")
+                elif kind == "ai":
+                    self._handle_ai(*payload)
+            # 自动识别走同一轮循环：主循环本来就每 0.25 秒醒一次，
+            # 再开一个线程去抢 OCR 只会让两边打架，节流交给 auto_tick 自己判断。
+            self.auto_tick()
+
+        log("收到退出请求，正在关闭")
+        if self.hotkeys:
+            self.hotkeys.stop()
+        if self.panel:
+            self.panel.close()
+        if self.overlay:
+            self.overlay.hide()
+        return 0
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    cfg = config_mod.load()
+    try:
+        catalog = Catalog()
+    except FileNotFoundError as exc:
+        log(str(exc))
+        alert(f"{exc}\n\n数据文件没跟程序放在一起，确认 data 目录和 exe 在同一层。")
+        return 2
+
+    if "--setup" in args:
+        from .settings_win import SettingsWindow
+
+        new = SettingsWindow(cfg).show_blocking()
+        if new is not None:
+            config_mod.save(new)
+            log(f"已保存：{new.bindings}")
+        return 0
+
+    app = App(catalog, cfg)
+    if "--demo" in args:
+        key = next((a.split("=", 1)[1] for a in args if a.startswith("--champion=")), "Aatrox")
+        return app.demo(key)
+    if "--once" not in args and not claim_single_instance():
+        log("已有实例在运行，忽略这次启动")
+        alert("已经在运行了。\n屏幕上方的面板就是它，按 F8 可以打开设置。")
+        return 0
+    return app.run(once="--once" in args, use_ui="--console" not in args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

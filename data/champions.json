@@ -1,0 +1,2384 @@
+{
+ "version": "16.23.1",
+ "items": {
+  "Aatrox": {
+   "id": 266,
+   "cn": "暗裔剑魔",
+   "tags": [
+    "Fighter"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 4,
+    "magic": 3,
+    "difficulty": 4
+   }
+  },
+  "Ahri": {
+   "id": 103,
+   "cn": "九尾妖狐",
+   "tags": [
+    "Mage",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 3,
+    "defense": 4,
+    "magic": 8,
+    "difficulty": 5
+   }
+  },
+  "Akali": {
+   "id": 84,
+   "cn": "离群之刺",
+   "tags": [
+    "Assassin"
+   ],
+   "info": {
+    "attack": 5,
+    "defense": 3,
+    "magic": 8,
+    "difficulty": 7
+   }
+  },
+  "Akshan": {
+   "id": 166,
+   "cn": "影哨",
+   "tags": [
+    "Marksman",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 0,
+    "defense": 0,
+    "magic": 0,
+    "difficulty": 0
+   }
+  },
+  "Alistar": {
+   "id": 12,
+   "cn": "牛头酋长",
+   "tags": [
+    "Tank",
+    "Support"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 9,
+    "magic": 5,
+    "difficulty": 7
+   }
+  },
+  "Ambessa": {
+   "id": 799,
+   "cn": "铁血狼母",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 2,
+    "magic": 0,
+    "difficulty": 10
+   }
+  },
+  "Amumu": {
+   "id": 32,
+   "cn": "殇之木乃伊",
+   "tags": [
+    "Tank",
+    "Support"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 6,
+    "magic": 8,
+    "difficulty": 3
+   }
+  },
+  "Anivia": {
+   "id": 34,
+   "cn": "冰晶凤凰",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 1,
+    "defense": 4,
+    "magic": 10,
+    "difficulty": 10
+   }
+  },
+  "Annie": {
+   "id": 1,
+   "cn": "黑暗之女",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 3,
+    "magic": 10,
+    "difficulty": 6
+   }
+  },
+  "Aphelios": {
+   "id": 523,
+   "cn": "残月之肃",
+   "tags": [
+    "Marksman"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 2,
+    "magic": 1,
+    "difficulty": 10
+   }
+  },
+  "Ashe": {
+   "id": 22,
+   "cn": "寒冰射手",
+   "tags": [
+    "Marksman",
+    "Support"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 3,
+    "magic": 2,
+    "difficulty": 4
+   }
+  },
+  "AurelionSol": {
+   "id": 136,
+   "cn": "铸星龙王",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 3,
+    "magic": 8,
+    "difficulty": 7
+   }
+  },
+  "Aurora": {
+   "id": 893,
+   "cn": "双界灵兔",
+   "tags": [
+    "Mage",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 3,
+    "defense": 4,
+    "magic": 8,
+    "difficulty": 5
+   }
+  },
+  "Azir": {
+   "id": 268,
+   "cn": "沙漠皇帝",
+   "tags": [
+    "Mage",
+    "Marksman"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 3,
+    "magic": 8,
+    "difficulty": 9
+   }
+  },
+  "Bard": {
+   "id": 432,
+   "cn": "星界游神",
+   "tags": [
+    "Support",
+    "Mage"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 4,
+    "magic": 5,
+    "difficulty": 9
+   }
+  },
+  "Belveth": {
+   "id": 200,
+   "cn": "虚空女皇",
+   "tags": [
+    "Fighter"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 2,
+    "magic": 7,
+    "difficulty": 10
+   }
+  },
+  "Blitzcrank": {
+   "id": 53,
+   "cn": "蒸汽机器人",
+   "tags": [
+    "Tank",
+    "Support"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 8,
+    "magic": 5,
+    "difficulty": 4
+   }
+  },
+  "Brand": {
+   "id": 63,
+   "cn": "复仇焰魂",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 2,
+    "magic": 9,
+    "difficulty": 4
+   }
+  },
+  "Braum": {
+   "id": 201,
+   "cn": "弗雷尔卓德之心",
+   "tags": [
+    "Tank",
+    "Support"
+   ],
+   "info": {
+    "attack": 3,
+    "defense": 9,
+    "magic": 4,
+    "difficulty": 3
+   }
+  },
+  "Briar": {
+   "id": 233,
+   "cn": "狂厄蔷薇",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 5,
+    "magic": 3,
+    "difficulty": 3
+   }
+  },
+  "Caitlyn": {
+   "id": 51,
+   "cn": "皮城女警",
+   "tags": [
+    "Marksman"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 2,
+    "magic": 2,
+    "difficulty": 6
+   }
+  },
+  "Camille": {
+   "id": 164,
+   "cn": "青钢影",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 6,
+    "magic": 3,
+    "difficulty": 4
+   }
+  },
+  "Cassiopeia": {
+   "id": 69,
+   "cn": "魔蛇之拥",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 3,
+    "magic": 9,
+    "difficulty": 10
+   }
+  },
+  "Chogath": {
+   "id": 31,
+   "cn": "虚空恐惧",
+   "tags": [
+    "Tank",
+    "Mage"
+   ],
+   "info": {
+    "attack": 3,
+    "defense": 7,
+    "magic": 7,
+    "difficulty": 5
+   }
+  },
+  "Corki": {
+   "id": 42,
+   "cn": "英勇投弹手",
+   "tags": [
+    "Marksman",
+    "Mage"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 3,
+    "magic": 6,
+    "difficulty": 6
+   }
+  },
+  "Darius": {
+   "id": 122,
+   "cn": "诺克萨斯之手",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 5,
+    "magic": 1,
+    "difficulty": 2
+   }
+  },
+  "Diana": {
+   "id": 131,
+   "cn": "皎月女神",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 6,
+    "magic": 8,
+    "difficulty": 4
+   }
+  },
+  "Draven": {
+   "id": 119,
+   "cn": "荣耀行刑官",
+   "tags": [
+    "Marksman"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 3,
+    "magic": 1,
+    "difficulty": 8
+   }
+  },
+  "DrMundo": {
+   "id": 36,
+   "cn": "祖安狂人",
+   "tags": [
+    "Tank",
+    "Fighter"
+   ],
+   "info": {
+    "attack": 5,
+    "defense": 7,
+    "magic": 6,
+    "difficulty": 5
+   }
+  },
+  "Ekko": {
+   "id": 245,
+   "cn": "时间刺客",
+   "tags": [
+    "Assassin",
+    "Mage"
+   ],
+   "info": {
+    "attack": 5,
+    "defense": 3,
+    "magic": 7,
+    "difficulty": 8
+   }
+  },
+  "Elise": {
+   "id": 60,
+   "cn": "蜘蛛女皇",
+   "tags": [
+    "Assassin",
+    "Mage"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 5,
+    "magic": 7,
+    "difficulty": 9
+   }
+  },
+  "Evelynn": {
+   "id": 28,
+   "cn": "痛苦之拥",
+   "tags": [
+    "Assassin",
+    "Mage"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 2,
+    "magic": 7,
+    "difficulty": 10
+   }
+  },
+  "Ezreal": {
+   "id": 81,
+   "cn": "探险家",
+   "tags": [
+    "Marksman",
+    "Mage"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 2,
+    "magic": 6,
+    "difficulty": 7
+   }
+  },
+  "Fiddlesticks": {
+   "id": 9,
+   "cn": "远古恐惧",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 3,
+    "magic": 9,
+    "difficulty": 9
+   }
+  },
+  "Fiora": {
+   "id": 114,
+   "cn": "无双剑姬",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 10,
+    "defense": 4,
+    "magic": 2,
+    "difficulty": 3
+   }
+  },
+  "Fizz": {
+   "id": 105,
+   "cn": "潮汐海灵",
+   "tags": [
+    "Assassin",
+    "Fighter"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 4,
+    "magic": 7,
+    "difficulty": 6
+   }
+  },
+  "Galio": {
+   "id": 3,
+   "cn": "正义巨像",
+   "tags": [
+    "Tank",
+    "Mage"
+   ],
+   "info": {
+    "attack": 1,
+    "defense": 10,
+    "magic": 6,
+    "difficulty": 5
+   }
+  },
+  "Gangplank": {
+   "id": 41,
+   "cn": "海洋之灾",
+   "tags": [
+    "Fighter"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 6,
+    "magic": 4,
+    "difficulty": 9
+   }
+  },
+  "Garen": {
+   "id": 86,
+   "cn": "德玛西亚之力",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 7,
+    "magic": 1,
+    "difficulty": 5
+   }
+  },
+  "Gnar": {
+   "id": 150,
+   "cn": "迷失之牙",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 5,
+    "magic": 5,
+    "difficulty": 8
+   }
+  },
+  "Gragas": {
+   "id": 79,
+   "cn": "酒桶",
+   "tags": [
+    "Fighter",
+    "Mage"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 7,
+    "magic": 6,
+    "difficulty": 5
+   }
+  },
+  "Graves": {
+   "id": 104,
+   "cn": "法外狂徒",
+   "tags": [
+    "Marksman"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 5,
+    "magic": 3,
+    "difficulty": 3
+   }
+  },
+  "Gwen": {
+   "id": 887,
+   "cn": "灵罗娃娃",
+   "tags": [
+    "Fighter"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 4,
+    "magic": 5,
+    "difficulty": 5
+   }
+  },
+  "Hecarim": {
+   "id": 120,
+   "cn": "战争之影",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 6,
+    "magic": 4,
+    "difficulty": 6
+   }
+  },
+  "Heimerdinger": {
+   "id": 74,
+   "cn": "大发明家",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 6,
+    "magic": 8,
+    "difficulty": 8
+   }
+  },
+  "Hwei": {
+   "id": 910,
+   "cn": "异画师",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 1,
+    "magic": 8,
+    "difficulty": 9
+   }
+  },
+  "Illaoi": {
+   "id": 420,
+   "cn": "海兽祭司",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 6,
+    "magic": 3,
+    "difficulty": 4
+   }
+  },
+  "Irelia": {
+   "id": 39,
+   "cn": "刀锋舞者",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 4,
+    "magic": 5,
+    "difficulty": 5
+   }
+  },
+  "Ivern": {
+   "id": 427,
+   "cn": "翠神",
+   "tags": [
+    "Support",
+    "Mage"
+   ],
+   "info": {
+    "attack": 3,
+    "defense": 5,
+    "magic": 7,
+    "difficulty": 7
+   }
+  },
+  "Janna": {
+   "id": 40,
+   "cn": "风暴之怒",
+   "tags": [
+    "Support",
+    "Mage"
+   ],
+   "info": {
+    "attack": 3,
+    "defense": 5,
+    "magic": 7,
+    "difficulty": 7
+   }
+  },
+  "JarvanIV": {
+   "id": 59,
+   "cn": "德玛西亚皇子",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 8,
+    "magic": 3,
+    "difficulty": 5
+   }
+  },
+  "Jax": {
+   "id": 24,
+   "cn": "武器大师",
+   "tags": [
+    "Fighter"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 5,
+    "magic": 7,
+    "difficulty": 5
+   }
+  },
+  "Jayce": {
+   "id": 126,
+   "cn": "未来守护者",
+   "tags": [
+    "Fighter",
+    "Marksman"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 4,
+    "magic": 3,
+    "difficulty": 7
+   }
+  },
+  "Jhin": {
+   "id": 202,
+   "cn": "戏命师",
+   "tags": [
+    "Marksman",
+    "Mage"
+   ],
+   "info": {
+    "attack": 10,
+    "defense": 2,
+    "magic": 6,
+    "difficulty": 6
+   }
+  },
+  "Jinx": {
+   "id": 222,
+   "cn": "暴走萝莉",
+   "tags": [
+    "Marksman"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 2,
+    "magic": 4,
+    "difficulty": 6
+   }
+  },
+  "Kaisa": {
+   "id": 145,
+   "cn": "虚空之女",
+   "tags": [
+    "Marksman",
+    "Mage"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 5,
+    "magic": 3,
+    "difficulty": 6
+   }
+  },
+  "Kalista": {
+   "id": 429,
+   "cn": "复仇之矛",
+   "tags": [
+    "Marksman"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 2,
+    "magic": 4,
+    "difficulty": 7
+   }
+  },
+  "Karma": {
+   "id": 43,
+   "cn": "天启者",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 1,
+    "defense": 7,
+    "magic": 8,
+    "difficulty": 5
+   }
+  },
+  "Karthus": {
+   "id": 30,
+   "cn": "死亡颂唱者",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 2,
+    "magic": 10,
+    "difficulty": 7
+   }
+  },
+  "Kassadin": {
+   "id": 38,
+   "cn": "虚空行者",
+   "tags": [
+    "Assassin",
+    "Mage"
+   ],
+   "info": {
+    "attack": 3,
+    "defense": 5,
+    "magic": 8,
+    "difficulty": 8
+   }
+  },
+  "Katarina": {
+   "id": 55,
+   "cn": "不祥之刃",
+   "tags": [
+    "Assassin",
+    "Mage"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 3,
+    "magic": 9,
+    "difficulty": 8
+   }
+  },
+  "Kayle": {
+   "id": 10,
+   "cn": "正义天使",
+   "tags": [
+    "Marksman",
+    "Mage"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 6,
+    "magic": 7,
+    "difficulty": 7
+   }
+  },
+  "Kayn": {
+   "id": 141,
+   "cn": "影流之镰",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 10,
+    "defense": 6,
+    "magic": 1,
+    "difficulty": 8
+   }
+  },
+  "Kennen": {
+   "id": 85,
+   "cn": "狂暴之心",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 4,
+    "magic": 7,
+    "difficulty": 4
+   }
+  },
+  "Khazix": {
+   "id": 121,
+   "cn": "虚空掠夺者",
+   "tags": [
+    "Assassin"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 4,
+    "magic": 3,
+    "difficulty": 6
+   }
+  },
+  "Kindred": {
+   "id": 203,
+   "cn": "永猎双子",
+   "tags": [
+    "Marksman"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 2,
+    "magic": 2,
+    "difficulty": 4
+   }
+  },
+  "Kled": {
+   "id": 240,
+   "cn": "暴怒骑士",
+   "tags": [
+    "Fighter"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 2,
+    "magic": 2,
+    "difficulty": 7
+   }
+  },
+  "KogMaw": {
+   "id": 96,
+   "cn": "深渊巨口",
+   "tags": [
+    "Marksman",
+    "Mage"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 2,
+    "magic": 5,
+    "difficulty": 6
+   }
+  },
+  "KSante": {
+   "id": 897,
+   "cn": "纳祖芒荣耀",
+   "tags": [
+    "Tank",
+    "Fighter"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 8,
+    "magic": 7,
+    "difficulty": 9
+   }
+  },
+  "Leblanc": {
+   "id": 7,
+   "cn": "诡术妖姬",
+   "tags": [
+    "Assassin",
+    "Mage"
+   ],
+   "info": {
+    "attack": 1,
+    "defense": 4,
+    "magic": 10,
+    "difficulty": 9
+   }
+  },
+  "LeeSin": {
+   "id": 64,
+   "cn": "盲僧",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 5,
+    "magic": 3,
+    "difficulty": 6
+   }
+  },
+  "Leona": {
+   "id": 89,
+   "cn": "曙光女神",
+   "tags": [
+    "Tank",
+    "Support"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 8,
+    "magic": 3,
+    "difficulty": 4
+   }
+  },
+  "Lillia": {
+   "id": 876,
+   "cn": "含羞蓓蕾",
+   "tags": [
+    "Fighter",
+    "Mage"
+   ],
+   "info": {
+    "attack": 0,
+    "defense": 2,
+    "magic": 10,
+    "difficulty": 8
+   }
+  },
+  "Lissandra": {
+   "id": 127,
+   "cn": "冰霜女巫",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 5,
+    "magic": 8,
+    "difficulty": 6
+   }
+  },
+  "Locke": {
+   "id": 805,
+   "cn": "灰烬驱魔人",
+   "tags": [
+    "Assassin",
+    "Mage"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 4,
+    "magic": 2,
+    "difficulty": 5
+   }
+  },
+  "Lucian": {
+   "id": 236,
+   "cn": "圣枪游侠",
+   "tags": [
+    "Marksman",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 5,
+    "magic": 3,
+    "difficulty": 6
+   }
+  },
+  "Lulu": {
+   "id": 117,
+   "cn": "仙灵女巫",
+   "tags": [
+    "Support",
+    "Mage"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 5,
+    "magic": 7,
+    "difficulty": 5
+   }
+  },
+  "Lux": {
+   "id": 99,
+   "cn": "光辉女郎",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 4,
+    "magic": 9,
+    "difficulty": 5
+   }
+  },
+  "Malphite": {
+   "id": 54,
+   "cn": "熔岩巨兽",
+   "tags": [
+    "Tank",
+    "Mage"
+   ],
+   "info": {
+    "attack": 5,
+    "defense": 9,
+    "magic": 7,
+    "difficulty": 2
+   }
+  },
+  "Malzahar": {
+   "id": 90,
+   "cn": "虚空先知",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 2,
+    "magic": 9,
+    "difficulty": 6
+   }
+  },
+  "Maokai": {
+   "id": 57,
+   "cn": "扭曲树精",
+   "tags": [
+    "Tank",
+    "Support"
+   ],
+   "info": {
+    "attack": 3,
+    "defense": 8,
+    "magic": 6,
+    "difficulty": 3
+   }
+  },
+  "MasterYi": {
+   "id": 11,
+   "cn": "无极剑圣",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 10,
+    "defense": 4,
+    "magic": 2,
+    "difficulty": 4
+   }
+  },
+  "Mel": {
+   "id": 800,
+   "cn": "流光镜影",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 4,
+    "magic": 9,
+    "difficulty": 5
+   }
+  },
+  "Milio": {
+   "id": 902,
+   "cn": "明烛",
+   "tags": [
+    "Support",
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 4,
+    "magic": 8,
+    "difficulty": 5
+   }
+  },
+  "MissFortune": {
+   "id": 21,
+   "cn": "赏金猎人",
+   "tags": [
+    "Marksman",
+    "Mage"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 2,
+    "magic": 5,
+    "difficulty": 1
+   }
+  },
+  "MonkeyKing": {
+   "id": 62,
+   "cn": "齐天大圣",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 5,
+    "magic": 2,
+    "difficulty": 3
+   }
+  },
+  "Mordekaiser": {
+   "id": 82,
+   "cn": "铁铠冥魂",
+   "tags": [
+    "Fighter",
+    "Mage"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 6,
+    "magic": 7,
+    "difficulty": 4
+   }
+  },
+  "Morgana": {
+   "id": 25,
+   "cn": "堕落天使",
+   "tags": [
+    "Support",
+    "Mage"
+   ],
+   "info": {
+    "attack": 1,
+    "defense": 6,
+    "magic": 8,
+    "difficulty": 1
+   }
+  },
+  "Naafiri": {
+   "id": 950,
+   "cn": "百裂冥犬",
+   "tags": [
+    "Assassin",
+    "Fighter"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 5,
+    "magic": 0,
+    "difficulty": 2
+   }
+  },
+  "Nami": {
+   "id": 267,
+   "cn": "唤潮鲛姬",
+   "tags": [
+    "Support",
+    "Mage"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 3,
+    "magic": 7,
+    "difficulty": 5
+   }
+  },
+  "Nasus": {
+   "id": 75,
+   "cn": "沙漠死神",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 5,
+    "magic": 6,
+    "difficulty": 6
+   }
+  },
+  "Nautilus": {
+   "id": 111,
+   "cn": "深海泰坦",
+   "tags": [
+    "Tank",
+    "Support"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 6,
+    "magic": 6,
+    "difficulty": 6
+   }
+  },
+  "Neeko": {
+   "id": 518,
+   "cn": "万花通灵",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 1,
+    "defense": 1,
+    "magic": 9,
+    "difficulty": 5
+   }
+  },
+  "Nidalee": {
+   "id": 76,
+   "cn": "狂野女猎手",
+   "tags": [
+    "Assassin",
+    "Mage"
+   ],
+   "info": {
+    "attack": 5,
+    "defense": 4,
+    "magic": 7,
+    "difficulty": 8
+   }
+  },
+  "Nilah": {
+   "id": 895,
+   "cn": "不羁之悦",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 4,
+    "magic": 4,
+    "difficulty": 10
+   }
+  },
+  "Nocturne": {
+   "id": 56,
+   "cn": "永恒梦魇",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 5,
+    "magic": 2,
+    "difficulty": 4
+   }
+  },
+  "Nunu": {
+   "id": 20,
+   "cn": "雪原双子",
+   "tags": [
+    "Tank",
+    "Mage"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 6,
+    "magic": 7,
+    "difficulty": 4
+   }
+  },
+  "Olaf": {
+   "id": 2,
+   "cn": "狂战士",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 5,
+    "magic": 3,
+    "difficulty": 3
+   }
+  },
+  "Orianna": {
+   "id": 61,
+   "cn": "发条魔灵",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 3,
+    "magic": 9,
+    "difficulty": 7
+   }
+  },
+  "Ornn": {
+   "id": 516,
+   "cn": "山隐之焰",
+   "tags": [
+    "Tank"
+   ],
+   "info": {
+    "attack": 5,
+    "defense": 9,
+    "magic": 3,
+    "difficulty": 5
+   }
+  },
+  "Pantheon": {
+   "id": 80,
+   "cn": "不屈之枪",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 4,
+    "magic": 3,
+    "difficulty": 4
+   }
+  },
+  "Poppy": {
+   "id": 78,
+   "cn": "圣锤之毅",
+   "tags": [
+    "Tank",
+    "Fighter"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 7,
+    "magic": 2,
+    "difficulty": 6
+   }
+  },
+  "Pyke": {
+   "id": 555,
+   "cn": "血港鬼影",
+   "tags": [
+    "Support",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 3,
+    "magic": 1,
+    "difficulty": 7
+   }
+  },
+  "Qiyana": {
+   "id": 246,
+   "cn": "元素女皇",
+   "tags": [
+    "Assassin"
+   ],
+   "info": {
+    "attack": 0,
+    "defense": 2,
+    "magic": 4,
+    "difficulty": 8
+   }
+  },
+  "Quinn": {
+   "id": 133,
+   "cn": "德玛西亚之翼",
+   "tags": [
+    "Marksman",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 4,
+    "magic": 2,
+    "difficulty": 5
+   }
+  },
+  "Rakan": {
+   "id": 497,
+   "cn": "幻翎",
+   "tags": [
+    "Support"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 4,
+    "magic": 8,
+    "difficulty": 5
+   }
+  },
+  "Rammus": {
+   "id": 33,
+   "cn": "披甲龙龟",
+   "tags": [
+    "Tank"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 10,
+    "magic": 5,
+    "difficulty": 5
+   }
+  },
+  "RekSai": {
+   "id": 421,
+   "cn": "虚空遁地兽",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 5,
+    "magic": 2,
+    "difficulty": 3
+   }
+  },
+  "Rell": {
+   "id": 526,
+   "cn": "镕铁少女",
+   "tags": [
+    "Tank",
+    "Support"
+   ],
+   "info": {
+    "attack": 0,
+    "defense": 0,
+    "magic": 0,
+    "difficulty": 0
+   }
+  },
+  "Renata": {
+   "id": 888,
+   "cn": "炼金男爵",
+   "tags": [
+    "Support",
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 6,
+    "magic": 9,
+    "difficulty": 8
+   }
+  },
+  "Renekton": {
+   "id": 58,
+   "cn": "荒漠屠夫",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 5,
+    "magic": 2,
+    "difficulty": 3
+   }
+  },
+  "Rengar": {
+   "id": 107,
+   "cn": "傲之追猎者",
+   "tags": [
+    "Assassin",
+    "Fighter"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 4,
+    "magic": 2,
+    "difficulty": 8
+   }
+  },
+  "Riven": {
+   "id": 92,
+   "cn": "放逐之刃",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 5,
+    "magic": 1,
+    "difficulty": 8
+   }
+  },
+  "Rumble": {
+   "id": 68,
+   "cn": "机械公敌",
+   "tags": [
+    "Fighter",
+    "Mage"
+   ],
+   "info": {
+    "attack": 3,
+    "defense": 6,
+    "magic": 8,
+    "difficulty": 10
+   }
+  },
+  "Ryze": {
+   "id": 13,
+   "cn": "符文法师",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 2,
+    "magic": 10,
+    "difficulty": 7
+   }
+  },
+  "Samira": {
+   "id": 360,
+   "cn": "沙漠玫瑰",
+   "tags": [
+    "Marksman",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 5,
+    "magic": 3,
+    "difficulty": 6
+   }
+  },
+  "Sejuani": {
+   "id": 113,
+   "cn": "北地之怒",
+   "tags": [
+    "Tank"
+   ],
+   "info": {
+    "attack": 5,
+    "defense": 7,
+    "magic": 6,
+    "difficulty": 4
+   }
+  },
+  "Senna": {
+   "id": 235,
+   "cn": "涤魂圣枪",
+   "tags": [
+    "Support",
+    "Marksman"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 2,
+    "magic": 6,
+    "difficulty": 7
+   }
+  },
+  "Seraphine": {
+   "id": 147,
+   "cn": "星籁歌姬",
+   "tags": [
+    "Support",
+    "Mage"
+   ],
+   "info": {
+    "attack": 0,
+    "defense": 0,
+    "magic": 0,
+    "difficulty": 0
+   }
+  },
+  "Sett": {
+   "id": 875,
+   "cn": "腕豪",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 5,
+    "magic": 1,
+    "difficulty": 2
+   }
+  },
+  "Shaco": {
+   "id": 35,
+   "cn": "恶魔小丑",
+   "tags": [
+    "Assassin"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 4,
+    "magic": 6,
+    "difficulty": 9
+   }
+  },
+  "Shen": {
+   "id": 98,
+   "cn": "暮光之眼",
+   "tags": [
+    "Tank"
+   ],
+   "info": {
+    "attack": 3,
+    "defense": 9,
+    "magic": 3,
+    "difficulty": 4
+   }
+  },
+  "Shyvana": {
+   "id": 102,
+   "cn": "龙血武姬",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 6,
+    "magic": 3,
+    "difficulty": 4
+   }
+  },
+  "Singed": {
+   "id": 27,
+   "cn": "炼金术士",
+   "tags": [
+    "Tank",
+    "Mage"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 8,
+    "magic": 7,
+    "difficulty": 5
+   }
+  },
+  "Sion": {
+   "id": 14,
+   "cn": "亡灵战神",
+   "tags": [
+    "Tank",
+    "Fighter"
+   ],
+   "info": {
+    "attack": 5,
+    "defense": 9,
+    "magic": 3,
+    "difficulty": 5
+   }
+  },
+  "Sivir": {
+   "id": 15,
+   "cn": "战争女神",
+   "tags": [
+    "Marksman"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 3,
+    "magic": 1,
+    "difficulty": 4
+   }
+  },
+  "Skarner": {
+   "id": 72,
+   "cn": "上古领主",
+   "tags": [
+    "Tank",
+    "Fighter"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 8,
+    "magic": 5,
+    "difficulty": 5
+   }
+  },
+  "Smolder": {
+   "id": 901,
+   "cn": "炽炎雏龙",
+   "tags": [
+    "Marksman",
+    "Mage"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 2,
+    "magic": 5,
+    "difficulty": 6
+   }
+  },
+  "Sona": {
+   "id": 37,
+   "cn": "琴瑟仙女",
+   "tags": [
+    "Support",
+    "Mage"
+   ],
+   "info": {
+    "attack": 5,
+    "defense": 2,
+    "magic": 8,
+    "difficulty": 4
+   }
+  },
+  "Soraka": {
+   "id": 16,
+   "cn": "众星之子",
+   "tags": [
+    "Support",
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 5,
+    "magic": 7,
+    "difficulty": 3
+   }
+  },
+  "Swain": {
+   "id": 50,
+   "cn": "诺克萨斯统领",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 6,
+    "magic": 9,
+    "difficulty": 8
+   }
+  },
+  "Sylas": {
+   "id": 517,
+   "cn": "解脱者",
+   "tags": [
+    "Mage",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 3,
+    "defense": 4,
+    "magic": 8,
+    "difficulty": 5
+   }
+  },
+  "Syndra": {
+   "id": 134,
+   "cn": "暗黑元首",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 3,
+    "magic": 9,
+    "difficulty": 8
+   }
+  },
+  "TahmKench": {
+   "id": 223,
+   "cn": "河流之王",
+   "tags": [
+    "Tank",
+    "Support"
+   ],
+   "info": {
+    "attack": 3,
+    "defense": 9,
+    "magic": 6,
+    "difficulty": 5
+   }
+  },
+  "Taliyah": {
+   "id": 163,
+   "cn": "岩雀",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 1,
+    "defense": 7,
+    "magic": 8,
+    "difficulty": 5
+   }
+  },
+  "Talon": {
+   "id": 91,
+   "cn": "刀锋之影",
+   "tags": [
+    "Assassin"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 3,
+    "magic": 1,
+    "difficulty": 7
+   }
+  },
+  "Taric": {
+   "id": 44,
+   "cn": "瓦洛兰之盾",
+   "tags": [
+    "Support",
+    "Tank"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 8,
+    "magic": 5,
+    "difficulty": 3
+   }
+  },
+  "Teemo": {
+   "id": 17,
+   "cn": "迅捷斥候",
+   "tags": [
+    "Marksman",
+    "Mage"
+   ],
+   "info": {
+    "attack": 5,
+    "defense": 3,
+    "magic": 7,
+    "difficulty": 6
+   }
+  },
+  "Thresh": {
+   "id": 412,
+   "cn": "魂锁典狱长",
+   "tags": [
+    "Support",
+    "Tank"
+   ],
+   "info": {
+    "attack": 5,
+    "defense": 6,
+    "magic": 6,
+    "difficulty": 7
+   }
+  },
+  "Tristana": {
+   "id": 18,
+   "cn": "麦林炮手",
+   "tags": [
+    "Marksman",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 3,
+    "magic": 5,
+    "difficulty": 4
+   }
+  },
+  "Trundle": {
+   "id": 48,
+   "cn": "巨魔之王",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 6,
+    "magic": 2,
+    "difficulty": 5
+   }
+  },
+  "Tryndamere": {
+   "id": 23,
+   "cn": "蛮族之王",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 10,
+    "defense": 5,
+    "magic": 2,
+    "difficulty": 5
+   }
+  },
+  "TwistedFate": {
+   "id": 4,
+   "cn": "卡牌大师",
+   "tags": [
+    "Mage",
+    "Marksman"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 2,
+    "magic": 6,
+    "difficulty": 9
+   }
+  },
+  "Twitch": {
+   "id": 29,
+   "cn": "瘟疫之源",
+   "tags": [
+    "Marksman",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 2,
+    "magic": 3,
+    "difficulty": 6
+   }
+  },
+  "Udyr": {
+   "id": 77,
+   "cn": "兽灵行者",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 7,
+    "magic": 4,
+    "difficulty": 7
+   }
+  },
+  "Urgot": {
+   "id": 6,
+   "cn": "无畏战车",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 5,
+    "magic": 3,
+    "difficulty": 8
+   }
+  },
+  "Varus": {
+   "id": 110,
+   "cn": "惩戒之箭",
+   "tags": [
+    "Marksman",
+    "Mage"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 3,
+    "magic": 4,
+    "difficulty": 2
+   }
+  },
+  "Vayne": {
+   "id": 67,
+   "cn": "暗夜猎手",
+   "tags": [
+    "Marksman",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 10,
+    "defense": 1,
+    "magic": 1,
+    "difficulty": 8
+   }
+  },
+  "Veigar": {
+   "id": 45,
+   "cn": "邪恶小法师",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 2,
+    "magic": 10,
+    "difficulty": 7
+   }
+  },
+  "Velkoz": {
+   "id": 161,
+   "cn": "虚空之眼",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 2,
+    "magic": 10,
+    "difficulty": 8
+   }
+  },
+  "Vex": {
+   "id": 711,
+   "cn": "愁云使者",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 0,
+    "defense": 0,
+    "magic": 0,
+    "difficulty": 0
+   }
+  },
+  "Vi": {
+   "id": 254,
+   "cn": "皮城执法官",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 5,
+    "magic": 3,
+    "difficulty": 4
+   }
+  },
+  "Viego": {
+   "id": 234,
+   "cn": "破败之王",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 4,
+    "magic": 2,
+    "difficulty": 5
+   }
+  },
+  "Viktor": {
+   "id": 112,
+   "cn": "奥术先驱",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 4,
+    "magic": 10,
+    "difficulty": 9
+   }
+  },
+  "Vladimir": {
+   "id": 8,
+   "cn": "猩红收割者",
+   "tags": [
+    "Mage",
+    "Fighter"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 6,
+    "magic": 8,
+    "difficulty": 7
+   }
+  },
+  "Volibear": {
+   "id": 106,
+   "cn": "不灭狂雷",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 7,
+    "defense": 7,
+    "magic": 4,
+    "difficulty": 3
+   }
+  },
+  "Warwick": {
+   "id": 19,
+   "cn": "祖安怒兽",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 5,
+    "magic": 3,
+    "difficulty": 3
+   }
+  },
+  "Xayah": {
+   "id": 498,
+   "cn": "逆羽",
+   "tags": [
+    "Marksman"
+   ],
+   "info": {
+    "attack": 10,
+    "defense": 6,
+    "magic": 1,
+    "difficulty": 5
+   }
+  },
+  "Xerath": {
+   "id": 101,
+   "cn": "远古巫灵",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 1,
+    "defense": 3,
+    "magic": 10,
+    "difficulty": 8
+   }
+  },
+  "XinZhao": {
+   "id": 5,
+   "cn": "德邦总管",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 6,
+    "magic": 3,
+    "difficulty": 2
+   }
+  },
+  "Yasuo": {
+   "id": 157,
+   "cn": "疾风剑豪",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 4,
+    "magic": 4,
+    "difficulty": 10
+   }
+  },
+  "Yone": {
+   "id": 777,
+   "cn": "封魔剑魂",
+   "tags": [
+    "Fighter",
+    "Assassin"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 4,
+    "magic": 4,
+    "difficulty": 8
+   }
+  },
+  "Yorick": {
+   "id": 83,
+   "cn": "牧魂人",
+   "tags": [
+    "Fighter",
+    "Tank"
+   ],
+   "info": {
+    "attack": 6,
+    "defense": 6,
+    "magic": 4,
+    "difficulty": 6
+   }
+  },
+  "Yunara": {
+   "id": 804,
+   "cn": "不破之誓",
+   "tags": [
+    "Marksman"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 2,
+    "magic": 0,
+    "difficulty": 4
+   }
+  },
+  "Yuumi": {
+   "id": 350,
+   "cn": "魔法猫咪",
+   "tags": [
+    "Support",
+    "Mage"
+   ],
+   "info": {
+    "attack": 5,
+    "defense": 1,
+    "magic": 8,
+    "difficulty": 2
+   }
+  },
+  "Zaahen": {
+   "id": 904,
+   "cn": "不落魔锋",
+   "tags": [
+    "Fighter"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 6,
+    "magic": 1,
+    "difficulty": 2
+   }
+  },
+  "Zac": {
+   "id": 154,
+   "cn": "生化魔人",
+   "tags": [
+    "Tank",
+    "Fighter"
+   ],
+   "info": {
+    "attack": 3,
+    "defense": 7,
+    "magic": 7,
+    "difficulty": 8
+   }
+  },
+  "Zed": {
+   "id": 238,
+   "cn": "影流之主",
+   "tags": [
+    "Assassin"
+   ],
+   "info": {
+    "attack": 9,
+    "defense": 2,
+    "magic": 1,
+    "difficulty": 7
+   }
+  },
+  "Zeri": {
+   "id": 221,
+   "cn": "祖安花火",
+   "tags": [
+    "Marksman"
+   ],
+   "info": {
+    "attack": 8,
+    "defense": 5,
+    "magic": 3,
+    "difficulty": 6
+   }
+  },
+  "Ziggs": {
+   "id": 115,
+   "cn": "爆破鬼才",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 4,
+    "magic": 9,
+    "difficulty": 4
+   }
+  },
+  "Zilean": {
+   "id": 26,
+   "cn": "时光守护者",
+   "tags": [
+    "Support",
+    "Mage"
+   ],
+   "info": {
+    "attack": 2,
+    "defense": 5,
+    "magic": 8,
+    "difficulty": 6
+   }
+  },
+  "Zoe": {
+   "id": 142,
+   "cn": "暮光星灵",
+   "tags": [
+    "Mage"
+   ],
+   "info": {
+    "attack": 1,
+    "defense": 7,
+    "magic": 8,
+    "difficulty": 5
+   }
+  },
+  "Zyra": {
+   "id": 143,
+   "cn": "荆棘之兴",
+   "tags": [
+    "Mage",
+    "Support"
+   ],
+   "info": {
+    "attack": 4,
+    "defense": 3,
+    "magic": 8,
+    "difficulty": 7
+   }
+  }
+ }
+}

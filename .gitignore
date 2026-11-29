@@ -1,0 +1,23 @@
+# 虚拟环境与本机 Python
+.venv/
+__pycache__/
+*.pyc
+
+# 打包产物：dist 里除了 exe 还有 _prev_* 历史版本，700MB+，绝不入库
+build/
+dist/
+*.spec
+build.log
+
+# 抓取缓存（100MB+）与调试截图（含整屏对局画面）
+data/raw/
+data/debug/
+
+# 本机配置：里面会存 API Key、浮窗位置、标定结果，不能提交
+data/config.json
+data/layout.json
+data/run.log
+
+# 编辑器
+.vscode/
+.idea/
