@@ -2,7 +2,7 @@
 
 三个问题、三条证据链：
   1. 你的海克斯如何   —— 每张在本英雄池内的百分位（和选卡时同一套算法）
-  2. 对面谁胡了       —— 对面每人的强化池内排名；读不到强化就退回"装备最肥"
+  2. 对面谁胡了       —— 对面整局的强化总账（比本英雄平均高多少）；读不到就退回"装备最肥"
   3. 出了什么装       —— 十个人的最终装备，按总价排序
 
 数据来源有两条，字段名在版本之间换过好几次，所以解析一律"宽松"：
@@ -27,15 +27,21 @@ MATCH_FILE = "matches.jsonl"
 MAX_MATCHES = 500          # 超过就滚动，jsonl 不该无限长
 RAW_DIR = "debug"
 
-# 局末评价的档位门槛：和选卡时同一个百分位口径，只是这次看的是"整局平均"
-GAME_HU = 90.0
-GAME_GOOD = 78.0
-GAME_SOSO = 45.0
+# 局末"胡没胡"的尺子：比本英雄平均表现分高多少（见 score.champion_scale）。
+#
+# 为什么不用池内百分位：池子里三分之二的强化在本英雄身上根本没有样本，
+# 它们按稀有度估值、天然排在下面，于是任何一张有数据的卡都能轻松进前 10%。
+# 实测 Xerath：有数据的 94 张里，中位数就落在全池第 78 百分位，珠光护手
+# （只比平均高 2 分）都能显示 93 分。拿这个当"胡"的证据，会出现
+# "我明明啥也没胡，战报说我胡穿了"。
+# 换成绝对分差后：叠角龙 +12、亮出你的剑 +24 才算断层，普通好卡 +2~+8。
+HU_EDGE = 11.0       # 断层：比本英雄平均高出 11 分以上，一局里很少见
+GOOD_EDGE = 4.0      # 明显高于平均
+FLAT_EDGE = 1.0      # 跟平均差不多
 
-# 对面单张强化算"胡了"的门槛。定 93 而不是 95：战报里分数按整数显示，
-# 94.6 会被写成"95"，再用 95 判定就会出现"显示 95 分却不算胡"的矛盾。
-ENEMY_HU = 93.0
-ENEMY_FAT = 85.0
+# 对面整局算总账时，第二、第三张的权重。只看单张最高，会让
+# "一张 +24 + 两张 +4" 跟 "一张 +24 + 两张 -3" 一样胡，玩家不认。
+ENEMY_W2, ENEMY_W3 = 0.4, 0.2
 
 _ITEM_NAMES: dict[int, str] | None = None
 
@@ -454,22 +460,31 @@ def _fmt_duration(sec: int) -> str:
     return f"{sec // 60}:{sec % 60:02d}"
 
 
-def _clamp_tone(pct: float) -> str:
-    if pct >= GAME_HU:
+def _edge_tone(edge: float | None) -> str:
+    if edge is None:
+        return "sub"
+    if edge >= HU_EDGE:
         return "win"
-    if pct >= GAME_GOOD:
+    if edge >= GOOD_EDGE:
         return "great"
-    if pct >= GAME_SOSO:
+    if edge >= FLAT_EDGE:
         return "ok"
     return "bad"
 
 
-def _game_verdict(avg: float) -> str:
-    if avg >= GAME_HU:
-        return "这局海克斯胡穿了"
-    if avg >= GAME_GOOD:
-        return "海克斯很扎实"
-    if avg >= GAME_SOSO:
+def _game_verdict(best: float | None) -> str:
+    """整局结论只看"最好那张离断层有多远"。
+
+    平均分会被三张普通好卡抬高（96 分照样可能是"啥也没胡"），
+    而玩家判胡只看有没有一张能改变对局的。所以结论由最好的那张决定。
+    """
+    if best is None:
+        return "客户端数据不全，这局评不了"
+    if best >= HU_EDGE:
+        return "这局真的胡了"
+    if best >= GOOD_EDGE:
+        return "都很适配，但没有断层卡"
+    if best >= FLAT_EDGE:
         return "一半好一半凑数，靠装备和操作补"
     return "这局海克斯基本白给"
 
@@ -510,39 +525,59 @@ def evaluate(
             scores.append(r)
             owned.append(aug)
         avg = sum(r.score for r in scores) / len(scores)
+        # 每张"比本英雄平均强多少"。这才是判胡的尺子：分数只说明排第几，
+        # 分差才说明这张到底把对局改变了多少（对面亮出你的剑 +24，你那三张 +8/+6/+2）。
+        edges: dict[str, float] = {}
+        for aug in mine[:6]:
+            got = scoring.strength(champ, aug, data_dir)
+            if got is not None:
+                edges[aug.api] = got[0]
+        best_api = max(edges, key=lambda k: edges[k]) if edges else ""
+        best_edge = edges[best_api] if best_api else None
+        avg_edge = sum(edges.values()) / len(edges) if edges else None
         summary["avg"] = round(avg, 1)
-        summary["picked"] = [{"name": r.aug.name, "score": r.score} for r in scores]
+        summary["best_edge"] = round(best_edge, 1) if best_edge is not None else None
+        summary["picked"] = [
+            {"name": r.aug.name, "score": r.score, "edge": round(edges[r.aug.api], 1) if r.aug.api in edges else None}
+            for r in scores
+        ]
 
-        out.append(
-            {
-                "text": f"你的 {len(scores)} 个海克斯　综合 {avg:.0f} 分　{_game_verdict(avg)}",
-                "tone": _clamp_tone(avg),
-                "size": 15,
-            }
-        )
-        # 两行放完，别占太多屏幕。按分数排——玩家关心的是哪张最好、哪张拖后腿，
-        # 顺序信息在下一行的"第几轮"里已经单独说了。
+        lead = f"你的 {len(scores)} 个海克斯"
+        if avg_edge is not None:
+            lead += f"　平均高出 {avg_edge:.0f} 分" if avg_edge >= 0 else f"　平均低 {abs(avg_edge):.0f} 分"
+        if best_edge is not None and best_edge >= HU_EDGE:
+            # 有断层卡就别再念结论了：黑体一句 + 下面那颗星就够了
+            out.append({"text": lead, "tone": "win", "size": 15})
+        else:
+            out.append(
+                {
+                    "text": f"{lead}　{_game_verdict(best_edge)}",
+                    "tone": _edge_tone(best_edge),
+                    "size": 15,
+                }
+            )
+        # 两行放完，别占太多屏幕。按分数排——玩家关心的是哪张最好、哪张拖后腿。
+        # 括号里是"比本英雄平均高几分"，跟卡片上的名次分数一起看就知道份量。
         ranked = sorted(scores, key=lambda r: -r.score)
         for i in range(0, len(ranked), 2):
             chunk = ranked[i : i + 2]
+            parts = []
+            for r in chunk:
+                e = edges.get(r.aug.api)
+                parts.append(f"{r.aug.name} {r.score:.0f}" + (f"({e:+.0f})" if e is not None else ""))
+            out.append({"text": "　".join(parts), "tone": "sub", "size": 13})
+        # 只有真断层才点星。以前这里写"N 张在池子前 5%"，但池子里三分之二没数据，
+        # 普通好卡也能排进前 5%，等于把"不错"说成"胡了"。
+        if best_api and best_edge is not None and best_edge >= HU_EDGE:
+            name = catalog.by_api[best_api].name if best_api in catalog.by_api else best_api
             out.append(
                 {
-                    "text": "　".join(f"{r.aug.name} {r.score:.0f}" for r in chunk),
-                    "tone": "sub",
-                    "size": 13,
-                }
-            )
-        hu = [r for r in scores if r.invincible]
-        if hu:
-            names = "、".join(r.aug.name for r in hu[:3])
-            tail = f" 等 {len(hu)} 张" if len(hu) > 3 else ""
-            out.append(
-                {
-                    "text": f"★ {len(hu)} 张在池子前 5%：{names}{tail}",
+                    "text": f"★ {name} 比{cn}平均高 {best_edge:.0f} 分，这局胡在它身上",
                     "tone": "win",
                     "size": 13,
                 }
             )
+
     else:
         out.append(
             {
@@ -634,54 +669,73 @@ def _regret_line(rounds: list[dict], chosen: dict[int, str], catalog: Catalog) -
 
 
 def _enemy_lines(rec: MatchRecord, catalog: Catalog, data_dir: Path | None) -> list[dict]:
-    """对面谁最胡。有强化数据按强化算，没有就退回装备总价。"""
+    """对面谁最胡。
+
+    两点和以前不一样：
+      1. 看整局的总账，不看单张最高。只比单张最高时，"一张 +24、另外两张凑数"
+         和"三张都很肥"会并列，排序就取决于列表里谁在前面——上一局就是这样
+         把戏命师（鼓声暴起 +11.8）排到了法外狂徒（亮出你的剑 +24）前面。
+      2. 用"比本英雄平均高多少分"排序，不用池内百分位。百分位在数据稀疏的
+         池子里会把好卡吹成顶级卡（对面三个人的最高一张全都是 99.7 分）。
+    完全读不到强化时，还是退回装备总价那套。
+    """
     if not rec.players:
         return []
     enemies = rec.enemies
     if not enemies:
         return []
 
-    scored: list[tuple[float, object, list[tuple[str, float]]]] = []
-    has_aug = False
+    rows: list[tuple[float, float, object, list[tuple[str, float, float | None]]]] = []
     for p in enemies:
         champ = catalog.champion_by_any(p.champion_key)
-        detail: list[tuple[str, float]] = []
+        detail: list[tuple[str, float, float | None]] = []
         for api in p.augments[:6]:
             aug = catalog.by_api.get(api)
             if aug is None:
                 continue
             r = scoring.recommend([aug], champ, owned=[], catalog=catalog, data_dir=data_dir)[0]
-            detail.append((r.aug.name, r.score))
-        if detail:
-            has_aug = True
-            detail.sort(key=lambda x: -x[1])
-            scored.append((detail[0][1], p, detail))
+            got = scoring.strength(champ, aug, data_dir) if champ is not None else None
+            detail.append((r.aug.name, r.score, got[0] if got else None))
+        measured = sorted((d for d in detail if d[2] is not None), key=lambda d: -(d[2] or 0))
+        if measured:
+            total = measured[0][2] or 0.0
+            for i, d in enumerate(measured[1:3], start=1):
+                total += (ENEMY_W2 if i == 1 else ENEMY_W3) * max(0.0, d[2] or 0.0)
+            rows.append((total, measured[0][2] or 0.0, p, detail))
         else:
-            # 没有强化数据：装备总价 + 等级各占一半，纯装备能看出谁在 carry
+            # 这个对手没有强化数据：先记着，真没人有数据时才用装备估
             fat = p.item_gold / 1000 + p.level * 0.8
-            scored.append((fat, p, []))
+            rows.append((fat, -999.0, p, detail))
 
-    scored.sort(key=lambda x: -x[0])
-    top_score, top, detail = scored[0]
+    if not rows:
+        return []
+
+    has_edge = any(r[1] > -999.0 for r in rows)
+    if has_edge:
+        # 有真数据的人里比，别让"装备总价 20 万"混进"分差 -3"的排序里
+        rows = [r for r in rows if r[1] > -999.0]
+    rows.sort(key=lambda x: (-x[0], -x[1]))
+    top_score, top_edge, top, detail = rows[0]
     top_name = top.champion_cn or top.champion_key or "对面某个"
+    measured = sorted((d for d in detail if d[2] is not None), key=lambda d: -(d[2] or 0))
 
-    if has_aug and detail:
-        hu = [d for d in detail if d[1] >= ENEMY_HU]
-        fat = [d for d in detail if ENEMY_FAT <= d[1] < ENEMY_HU]
-        if hu:
-            # 名字后面不再跟"（xx 分）"：下一行就是每张的分数，一行太长会顶到边框
-            tag = f"胡了：{hu[0][0]}"
+    if has_edge and measured:
+        if top_edge >= HU_EDGE:
+            # 顺手把带飞它的第二张也点上——玩家说"他胡了"通常指两三张一起肥
+            names = [d[0] for d in measured if (d[2] or 0) >= HU_EDGE * 0.35][:2]
+            tag = " + ".join(names) if names else measured[0][0]
             tone = "warn"
-        elif fat:
-            tag = f"很肥：{fat[0][0]} {fat[0][1]:.0f} 分"
+            text = f"对面最胡　{top_name}　{tag}"
+        elif top_edge >= GOOD_EDGE:
             tone = "great"
+            text = f"对面最狠　{top_name}　{measured[0][0]} 比平均高 {top_edge:.0f} 分"
         else:
-            tag = f"最高一张 {detail[0][0]} {detail[0][1]:.0f} 分"
             tone = "sub"
+            text = f"对面最肥　{top_name}　最高一张 {measured[0][0]} {top_edge:+.0f} 分"
         lines = [
-            {"text": f"对面最胡　{top_name}　{tag}", "tone": tone, "size": 14},
+            {"text": text, "tone": tone, "size": 14},
             {
-                "text": "　" + " · ".join(f"{n} {s:.0f}" for n, s in detail[:3]),
+                "text": "　" + " · ".join(f"{d[0]} {d[2]:+.0f}" for d in measured[:3]),
                 "tone": "sub",
                 "size": 12,
             },

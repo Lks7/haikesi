@@ -31,6 +31,9 @@ DATA_ITEMS = [
 ]
 DATA_DIRS = ["icons"]
 
+# 玩家自己攒出来的状态：不随版本走，升级时要原样搬到新包。
+STATE_ITEMS = ["matches.jsonl", "local_stats.json"]
+
 # 首次运行时给玩家看的默认配置。字段要和 app/config.py 的 Config 对齐，
 # 否则玩家会以为"设置里有的东西这里没有"。
 DEFAULT_CONFIG = """{
@@ -169,6 +172,15 @@ def build() -> int:
         cfg.write_text(DEFAULT_CONFIG, encoding="utf-8")
     _merge_config(cfg)
 
+    # 玩家自己攒出来的数据（战绩、本机样本）同样要接过来。
+    # DATA_ITEMS 只放随版本更新的静态数据，这两个是"打出来的"：
+    # 不接的话，每次升级 21 局样本清零，推荐要重新攒——玩家会以为程序坏了。
+    for name in STATE_ITEMS:
+        src = (prev_dir / "data" / name) if prev_dir else None
+        if src and src.exists():
+            shutil.copy2(src, data_out / name)
+            print(f"已继承对局数据：{name}")
+
     (out / "使用说明.txt").write_text(README_TXT, encoding="utf-8")
 
     total = sum(f.stat().st_size for f in out.rglob("*") if f.is_file()) / 1024 / 1024
@@ -194,9 +206,9 @@ README_TXT = """海克斯大乱斗助手
 ------------------------
 对局结束后会在屏幕上弹一块战报，四段：
 
-    你的海克斯   这局拿了哪些、每张在本英雄池里排多少、综合多少分
+    你的海克斯   这局拿了哪些、每张在本英雄池里排多少（括号里是比平均高几分）
     哪一轮选亏了  实际拿的比同轮最好的低 20 分以上才会点名
-    对面最胡     对面谁拿到了他池子里最适配的那张；读不到强化就说"按装备估"
+    对面最胡     对面整局的强化总账，比本英雄平均高 11 分以上才算"胡"；读不到就说"按装备估"
     出了什么装   最肥那个人的最终装备
 
 战报停留 90 秒。错过了就点横条上的【战报】再看。

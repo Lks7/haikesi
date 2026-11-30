@@ -147,6 +147,62 @@ def _champion_mean(stats: dict, champ: Champion | None) -> float | None:
     return sum(vals) / len(vals) if vals else None
 
 
+# ---------------------------------------------------------------- 强度尺子
+
+_SCALE_CACHE: dict[str, tuple[float, float] | None] = {}
+_MIN_SCALE_ROWS = 8
+
+
+def champion_scale(champ: Champion | None, data_dir: Path | None = None) -> tuple[float, float] | None:
+    """本英雄全部"有实测数据"的强化的 (均值, 标准差)。
+
+    为什么要有这把尺子：百分位只回答"排第几"，回答不了"强多少"。
+    op.gg 对一个英雄通常只覆盖 1/3 的强化（Xerath 94/286），池子里剩下
+    那些没有样本的条目按稀有度估值、天然排在下面，于是任何一张有数据的卡
+    都能轻松排进池子前 10%——"池子前 5%"这句话同时成立在真正的断层级强化
+    （亮出你的剑，比本英雄平均高 24 分）和普普通通的好卡（珠光护手，高 2 分）。
+    局末要说"这局胡没胡"，需要一个能跨英雄比大小的量，所以用"比本英雄
+    平均值高几分 / 几个标准差"。
+    """
+    if champ is None:
+        return None
+    path = Path(data_dir or DATA) / "augment_stats.json"
+    key = f"{path}::{champ.id}"
+    if key in _SCALE_CACHE:
+        return _SCALE_CACHE[key]
+    stats = load_stats(data_dir)
+    vals = [
+        float(r["perf"])
+        for r in (stats.get(str(champ.id)) or {}).values()
+        if isinstance(r.get("perf"), (int, float))
+    ]
+    got: tuple[float, float] | None = None
+    if len(vals) >= _MIN_SCALE_ROWS:
+        mean = sum(vals) / len(vals)
+        var = sum((v - mean) ** 2 for v in vals) / len(vals)
+        got = (mean, var ** 0.5 or 1.0)
+    _SCALE_CACHE[key] = got
+    return got
+
+
+def strength(
+    champ: Champion | None, aug: Augment, data_dir: Path | None = None
+) -> tuple[float, float] | None:
+    """这张强化"比本英雄平均强多少" → (分差, 标准差倍数)。没实测返回 None。
+
+    分差是给人看的（"高 24 分"），标准差倍数是给程序判定用的（跨英雄可比）。
+    """
+    row = _row_for(load_stats(data_dir), champ, aug)
+    perf = row.get("perf") if row else None
+    if not isinstance(perf, (int, float)):
+        return None
+    scale = champion_scale(champ, data_dir)
+    if scale is None:
+        return None
+    mean, sd = scale
+    return float(perf) - mean, (float(perf) - mean) / sd
+
+
 def _row_for(stats: dict[str, dict], champ: Champion | None, aug: Augment) -> dict | None:
     if champ is None:
         return None

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import sys
 import time
 from ctypes import wintypes
@@ -105,7 +106,7 @@ def main() -> int:
         }
         for ln in lines
     ]
-    ov.show(payload, seconds=40)
+    ov.show(payload, seconds=float(os.environ.get("REPORT_SECS", "40")))
     time.sleep(0.9)
 
     rc = wintypes.RECT()

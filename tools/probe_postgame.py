@@ -70,6 +70,53 @@ def build_fake(cat: Catalog, with_enemy_augments: bool = True) -> dict:
     }
 
 
+def _enemy_case(cat: Catalog, data_dir: Path) -> str:
+    """真实一局（11-30 22:11，远古巫灵）的对面阵容，只留关键几张：
+
+    戏命师：鼓声暴起(+12) 全能龙魂(+6) 潘朵拉的盒子(-4)
+    法外狂徒：亮出你的剑(+24) 大腕(+4) 升级无尽(+0)
+
+    以前两人的最高一张都落在同一个百分位（99.7），排序全靠列表先后，
+    于是"对面最胡"写成了戏命师——玩家一看就知道不对。
+    """
+
+    def aug(name: str):
+        got = next((a for a in cat.augments if a.name == name), None)
+        if got is None:
+            raise SystemExit(f"探针数据里没有这张强化：{name}")
+        return got
+
+    def line(champ_key, team, k, d, a, augs, me=False):
+        ch = cat.champion_by_any(champ_key)
+        return postgame.PlayerLine(
+            name=champ_key,
+            champion_key=ch.key,
+            champion_cn=ch.cn,
+            team=team,
+            level=18,
+            kills=k,
+            deaths=d,
+            assists=a,
+            items=[3031],
+            item_names=["无尽之刃"],
+            item_gold=3000,
+            augments=[x.api for x in augs],
+            is_me=me,
+        )
+
+    rec = postgame.MatchRecord(
+        ts="", source="probe", mode="KIWI", duration=602, win=False,
+        my_champion="Xerath", my_champion_cn="远古巫灵",
+        players=[
+            line("Xerath", "200", 5, 4, 21, [aug("有始有终"), aug("巨人杀手"), aug("珠光护手")], me=True),
+            line("Jhin", "100", 10, 6, 13, [aug("鼓声暴起 低音轰鸣"), aug("全能龙魂"), aug("潘朵拉的盒子")]),
+            line("Graves", "100", 8, 7, 12, [aug("亮出你的剑"), aug("大腕"), aug("升级：无尽之刃")]),
+        ],
+    )
+    lines = postgame._enemy_lines(rec, cat, data_dir)
+    return lines[0]["text"].split("　")[1] if lines else ""
+
+
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="pg_"))
     _copy_data(tmp)
@@ -105,14 +152,34 @@ def main() -> int:
     for ln in lines:
         print(f"  [{ln['tone']}] {ln['text']}")
     texts = " ".join(ln["text"] for ln in lines)
-    if "对面最胡" not in texts:
-        print("  ✗ 没给出对面谁胡了")
+    if "对面最" not in texts:
+        print("  ✗ 没给出对面谁最横")
         ok = False
     if "第 3 轮" not in texts:
         print("  ✗ 没有指出明显选亏的那一轮")
         ok = False
     if summary.get("avg", 0) < 40:
         print(f"  ✗ 整局评分异常：{summary.get('avg')}")
+        ok = False
+    if summary.get("best_edge") is None:
+        print(f"  ✗ 没算出'比本英雄平均高多少'：{summary.get('best_edge')}")
+        ok = False
+
+    # 1b) 判胡的口径：只看最好那张离"断层"有多远，不看三张的平均分
+    #     （三张都 +6 的普通好牌，平均分很漂亮，但不是胡；一张 +12 才是）
+    if postgame._game_verdict(8.2) == "这局真的胡了":
+        print("  ✗ 普通好卡被说成胡了")
+        ok = False
+    if postgame._game_verdict(12.0) != "这局真的胡了":
+        print("  ✗ 断层卡没被认成胡")
+        ok = False
+
+    # 1c) 对面排序要比整局总账，不能只看单张最高：
+    #     戏命师(鼓声暴起 +12 + 全能龙魂 +6 + 潘朵拉 -4) vs 法外狂徒(亮出你的剑 +24 + 大腕 +4)
+    #     单张最高其实是法外狂徒，但以前两者都显示 99.7 分并列，靠列表顺序就选中了戏命师。
+    hu = _enemy_case(cat, tmp)
+    if hu != "法外狂徒":
+        print(f"  ✗ 对面最胡算错：应该是法外狂徒，实际 {hu}")
         ok = False
 
     # 2) 对面没有强化 -> 必须降级成"按装备估"
