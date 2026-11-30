@@ -131,6 +131,9 @@ class Config:
     auto_interval: float = 2.0     # 自动识别的间隔（秒）
     font_scale: float = 0.0        # 浮窗字号倍数；0 = 按屏幕高度自动（1080p→1.0，4K→2.0）
     tags_on: bool = True           # 把推荐拆成三块贴在三张卡上方
+    # ---- 局末评价 ----
+    postgame_on: bool = True       # 打完一局自动生成战报（读结算数据 + 累加本机样本）
+    postgame_keep: float = 90.0    # 战报浮窗停留秒数（结算界面通常看得完）
     # ---- AI 解释（可选；api_key 为空就整块不启用）----
     ai_base_url: str = "https://api.deepseek.com/v1"
     ai_model: str = "deepseek-chat"
@@ -175,6 +178,8 @@ class Config:
             problems.append("自动识别间隔要在 0.8~10 秒之间")
         if not 0.0 <= float(self.font_scale) <= 3.2:
             problems.append("字号倍数要在 0~3.2 之间（0 = 自动）")
+        if not 10 <= float(self.postgame_keep) <= 600:
+            problems.append("战报停留时间要在 10~600 秒之间")
         return problems
 
 

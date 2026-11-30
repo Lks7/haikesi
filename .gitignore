@@ -7,7 +7,7 @@ __pycache__/
 build/
 dist/
 *.spec
-build.log
+build*.log
 
 # 抓取缓存（100MB+）与调试截图（含整屏对局画面）
 data/raw/
@@ -17,6 +17,10 @@ data/debug/
 data/config.json
 data/layout.json
 data/run.log
+
+# 本机战绩：含召唤师名、每局结果、自己攒的样本统计，只属于这台机器
+data/matches.jsonl
+data/local_stats.json
 
 # 编辑器
 .vscode/

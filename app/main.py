@@ -23,7 +23,7 @@ from . import build as build_data
 from . import capture, detect, game
 from . import ai as ai_mod
 from . import config as config_mod
-from . import match, ocr
+from . import lcu, local, match, ocr, postgame
 from . import score as scoring
 from .catalog import Catalog
 from .config import Config
@@ -164,6 +164,11 @@ class App:
         self._frame_size = (0, 0)
         self._last_tags: list = []    # 三张卡上方的三块内容，收起/重画时要用
         self._empty_scans = 0          # 连续几次没扫到卡（卡选完就收掉贴卡提示）
+        # ---- 局末评价 ----
+        self._rounds: list[dict] = []  # 本局每一轮刷了哪三张、当时各多少分
+        self._last_full = None         # 2999 最后一帧（全员装备），局末兜底用
+        self._report: list[dict] = []  # 最近一次战报，控制条【战报】要能重看
+        self._pg_busy = False
 
     # ---------- 小工具 ----------
     @staticmethod
@@ -369,13 +374,47 @@ class App:
         if fp == self._ai_fp and self._last_cards and self.overlay and self.overlay.visible:
             self.emit(self._lines(self._last_cards, self._last_cost, reasons))
 
-    def _lines(self, cards, cost: float, ai: dict[str, str] | None = None) -> list[dict]:
+    def _current_round(self) -> int:
+        """按等级推第几轮：1~6 级第 1 轮，7 / 11 / 15 级各来一轮。
+
+        为什么不用"第几次扫到卡"：玩家会重随，同一轮能连刷三次，
+        按次数数会把重随记成第 3 轮。等级是游戏自己的规则，重随不会变它。
+        """
+        st = self.state
+        if st is not None and st.level > 0:
+            return st.augment_round
+        return max(1, min(4, len(self._rounds) + 1))
+
+    def _remember_round(self, cards, recs) -> None:
+        """记下这一轮刷了哪三张、当时各多少分。局末"哪一轮选亏了"全靠它。"""
+        n = self._current_round()
+        item = {
+            "n": n,
+            "offered": [c.aug.api for c in cards],
+            "scores": {r.aug.api: round(r.score, 1) for r in recs},
+        }
+        # 同一轮重随：覆盖而不是追加，保留最后决定的那一组
+        self._rounds = [r for r in self._rounds if r.get("n") != n]
+        self._rounds.append(item)
+        self._rounds.sort(key=lambda r: r.get("n") or 0)
+
+    def _lines(
+        self,
+        cards,
+        cost: float,
+        ai: dict[str, str] | None = None,
+        remember: bool = False,
+    ) -> list[dict]:
         champ = self._champion()
         offered = [c.aug for c in cards]
         recs = scoring.recommend(offered, champ, owned=[], catalog=self.catalog)
         fp = self._ai_fingerprint(champ, offered)
         self._ai_fp = fp
         self._last_cards, self._last_cost = cards, cost
+        # 只在"真的扫到了一轮新卡"时记，重画（改字号、开关贴卡）不记，
+        # 否则同一轮的分数会被反复覆盖成重画时的状态。
+        if remember:
+            self._remember_round(cards, recs)
         reasons = ai if ai is not None else self._ai_mem.get(fp, {})
         rnd = self.state.augment_round if self.state else "?"
         title = f"{champ.cn if champ else '未知英雄'} · 第 {rnd} 轮强化"
@@ -467,7 +506,7 @@ class App:
                 hint += f"\n还认不出来就按 {self.cfg.hotkey_calibrate} 存一张截图，把图发我调定位。"
             return self._msg(hint, "warn")
         self._partial = 0
-        return self._lines(cards, cost)
+        return self._lines(cards, cost, remember=True)
 
     def auto_tick(self) -> None:
         """自动模式：隔一会儿扫一次，三张都认出来且跟上次不同才弹。
@@ -532,7 +571,7 @@ class App:
         # 同一组本来就靠 key 去重，不会重复弹，所以这里只留一轮 OCR 的余量。
         self._cooldown = now + 2.0
         log(f"自动认出 {len(cards)} 张：{'、'.join(c.aug.name for c in cards)}（{cost:.0f}ms）")
-        self.emit(self._lines(cards, cost))
+        self.emit(self._lines(cards, cost, remember=True))
 
     # ---------- 输出 ----------
     def emit(self, lines: list[dict], keep: float | None = None, with_tags: bool = True) -> None:
@@ -727,12 +766,121 @@ class App:
             lines.append({"text": extra, "tone": "hot", "size": 12})
         self.emit(lines, keep=7)
 
+    # ---------- 局末评价 ----------
+    def _handle_gameover(self, full) -> None:
+        """离开对局时先筛一遍：只扫了一两张卡、或者明显是秒退，就不值得记。"""
+        if not self.cfg.postgame_on or self._pg_busy:
+            return
+        duration = int(getattr(full, "game_time", 0) or 0) if full else 0
+        if not self._rounds:
+            log("局末：这局没扫到过强化卡，不生成战报")
+            return
+        if duration and duration < 240:
+            log(f"局末：只打了 {duration} 秒（秒退或重连），不记录")
+            return
+        self._pg_busy = True
+        champ_key = full.me.champion_key if (full and full.me) else ""
+        me_name = next((p.name for p in (full.players if full else []) if p.is_me), "")
+        # 结算数据要等客户端切到结算界面，会阻塞几秒到几十秒，不能卡主循环
+        threading.Thread(
+            target=self._collect_postgame,
+            args=(full, list(self._rounds), champ_key, me_name),
+            daemon=True,
+        ).start()
+
+    def _collect_postgame(self, full, rounds, champ_key, me_name) -> None:
+        """后台采集 + 评价。任何一步炸了都必须把事件发回去，否则 _pg_busy 永远卡住。"""
+        try:
+            lines = self._build_report(full, rounds, champ_key, me_name)
+        except Exception as exc:  # noqa: BLE001
+            log(f"局末评价失败：{exc}")
+            lines = []
+        self.events.put(("postgame", lines))
+
+    def _build_report(self, full, rounds, champ_key, me_name) -> list[dict]:
+        rec = None
+        raw = None
+        reason = ""
+        deadline = time.time() + 90
+        while time.time() < deadline:
+            raw, why = lcu.fetch_postgame()
+            if raw:
+                try:
+                    cand = postgame.parse_lcu(
+                        raw, self.catalog, my_name=me_name, my_champion=champ_key
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    reason = f"结算数据解析失败：{exc}"
+                else:
+                    if cand.me is not None or len(cand.players) >= 2:
+                        rec = cand
+                        break
+                    reason = cand.note or "结算里没认出自己"
+            else:
+                reason = why
+            time.sleep(5)
+
+        if rec is None:
+            # 降级：用局内最后一帧。装备和阵容是全的，只是没有强化。
+            rec = postgame.from_live(full, rounds, self.catalog)
+            tail = f"（{reason}）" if reason else ""
+            rec.note = (rec.note + "；" if rec.note else "") + f"用局内快照兜底{tail}"
+        else:
+            rec.rounds = rounds
+
+        try:
+            postgame.save(rec, raw=raw if isinstance(raw, dict) else None)
+        except Exception as exc:  # noqa: BLE001
+            log(f"战绩没存上：{exc}")
+
+        # 只有"读到了实际拿的强化"才累加样本——否则会把没拿的卡算成拿了
+        if rec.me is not None and rec.me.augments and rec.win is not None:
+            champ = self.catalog.champion_by_any(rec.my_champion)
+            if champ is not None:
+                try:
+                    _, added = local.apply_game(champ.id, rec.me.augments, rec.win)
+                    if added:
+                        log(f"本机样本 +1：{champ.cn} {'胜' if rec.win else '负'}，{len(rec.me.augments)} 张强化")
+                except Exception as exc:  # noqa: BLE001
+                    log(f"本机样本没写上：{exc}")
+
+        lines, summary = postgame.evaluate(rec, self.catalog)
+        for ln in lines:
+            log(f"[战报] {ln['text']}")
+        # 浮窗只放得下"最胡的那个"，其余对手留在日志里，排查时不用重开一局
+        for p in rec.players:
+            if p.is_me:
+                continue
+            log(
+                f"[战报] 对手 {p.champion_cn or p.champion_key} {p.kda}"
+                f" 装备 {len(p.items)} 件/{(p.item_gold or 0)} 金"
+                f" 强化 {len(p.augments)} 条"
+            )
+        log(f"局末评价摘要：{summary}")
+        return lines
+
+    def show_report(self) -> None:
+        """控制条【战报】：重看上一局；没有就直说。"""
+        lines = self._report
+        if not lines:
+            recent = postgame.load_recent(1)
+            if not recent:
+                self.say("还没有战绩：打完一局会自动记一份", "sub", 6)
+                return
+            lines, _ = postgame.evaluate(recent[0], self.catalog)
+            self._report = lines
+        self.emit(lines, keep=float(self.cfg.postgame_keep), with_tags=False)
+
     # ---------- 主循环 ----------
     def poll_game(self) -> None:
         prev_in, prev_key = None, ""
         while True:
             try:
-                self.state = game.read_self_state()
+                # 用 read_full 而不是 read_self_state：局末评价要十个人的装备，
+                # 而对局一结束 2999 就关了，只能在局内一直留着最后一帧。
+                full = game.read_full()
+                self._last_full = full
+                self.state = full.me
             except game.NotInGame:
                 self.state = None
             except Exception as exc:  # noqa: BLE001
@@ -743,6 +891,15 @@ class App:
             key = self.state.champion_key if self.state else ""
             if in_game != prev_in:
                 log(("进入对局。" if in_game else "离开对局。") + self._state_line())
+                if in_game:
+                    # 新一局：清掉上一局的轮次，否则只扫了两轮时会把上局的
+                    # 第 3、4 轮混进这局战报里
+                    self._rounds = []
+                    self._last_full = None
+                if not in_game and prev_in:
+                    # 离开对局 = 打完了（或中途退了）。真打没打完由后面的
+                    # "有没有四轮记录 / 时长够不够"判断，这里只负责通知。
+                    self.events.put(("gameover", self._last_full))
                 prev_in = in_game
             if key and key != prev_key:
                 champ = self._champion()
@@ -903,6 +1060,8 @@ class App:
                         self.open_settings()
                     elif payload == "calibrate":
                         self.calibrate()
+                    elif payload == "report":
+                        self.show_report()
                     elif payload == "bigger":
                         self.bump_scale(0.15)
                     elif payload == "smaller":
@@ -914,6 +1073,18 @@ class App:
                     self.say(payload, "warn", 10)
                 elif kind == "ready":
                     log(f"热键已注册：{payload}")
+                elif kind == "gameover":
+                    self._handle_gameover(payload)
+                elif kind == "postgame":
+                    self._pg_busy = False
+                    if payload:
+                        self._report = payload
+                        # 战报在结算界面停留得久一点：玩家这时候正好在看数据
+                        self.emit(
+                            payload,
+                            keep=float(self.cfg.postgame_keep),
+                            with_tags=False,
+                        )
                 elif kind == "ai":
                     self._handle_ai(*payload)
             # 自动识别走同一轮循环：主循环本来就每 0.25 秒醒一次，

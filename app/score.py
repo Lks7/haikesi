@@ -17,6 +17,8 @@ from pathlib import Path
 from .catalog import Augment, Catalog, Champion
 from .config import DATA
 
+from . import local  # noqa: E402  本机实测样本，用来补 op.gg 的缺口
+
 RARITY_BASE = {"silver": 0.50, "gold": 0.62, "prismatic": 0.80, "event": 0.55, "special": 0.55}
 TIER_BASE = {0: 1.00, 1: 0.85, 2: 0.70, 3: 0.55, 4: 0.40}
 
@@ -194,25 +196,60 @@ def _synergy_score(aug: Augment, owned: list[Augment]) -> tuple[float, list[str]
 
 
 def _effective_base(
-    aug: Augment, champ: Champion | None, stats: dict, gstats: dict, offset: float = 0.0
+    aug: Augment,
+    champ: Champion | None,
+    stats: dict,
+    gstats: dict,
+    offset: float = 0.0,
+    ldata: dict | None = None,
+    lwr: float | None = None,
 ) -> tuple[float, dict | None]:
+    """基础强度。第三层数据是"你自己打出来的局"，只在样本够时轻轻推一把。"""
     row = _row_for(stats, champ, aug)
+    lrow = local.row(ldata, champ.id, aug.api) if (ldata and champ is not None) else None
+
     if row:
-        return _base_score(aug, row), row
+        base = _base_score(aug, row)
+        perf = row.get("perf")
+        if isinstance(perf, (int, float)) and lrow:
+            # 有 op.gg 数据时，本机胜率只做小幅修正（权重封顶 35%）
+            mixed, w = local.blend(float(perf), lrow, lwr)
+            if w > 0:
+                base = _base_score(aug, {**row, "perf": mixed})
+        return base, row
+
     g = gstats.get(aug.api)
     if g:
         # 全英雄均值要平移到这个英雄的尺度上：不同英雄的 perf 基准本身有高低，
         # 直接拿来用会让没有样本的条目系统性偏强。
         adj = {**g, "perf": float(g.get("perf") or 0) + offset}
-        return _base_score(aug, adj) * 0.95, None
-    return RARITY_BASE.get(aug.rarity, 0.5), None
+        base = _base_score(aug, adj) * 0.95
+    else:
+        base = RARITY_BASE.get(aug.rarity, 0.5)
+
+    if lrow:
+        # 没有 op.gg 数据、只有本机样本：这才是"自己补数据"真正有价值的地方。
+        # 池均值按 78 分算，胜率偏差换算成 0~1 的强度，再按样本量混合。
+        wr = lrow["wins"] / lrow["picks"]
+        center = lwr if lwr is not None else 0.5
+        perf_local = 78.0 + (wr - center) * 100 * 0.6
+        base_local = max(0.0, min(1.0, (perf_local - PERF_LOW) / (PERF_HIGH - PERF_LOW)))
+        w = local.weight(lrow["picks"])
+        base = base * (1 - w) + base_local * w
+    return base, None
 
 
 def _raw_score(
-    aug: Augment, champ: Champion | None, owned: list[Augment],
-    stats: dict, gstats: dict, offset: float = 0.0,
+    aug: Augment,
+    champ: Champion | None,
+    owned: list[Augment],
+    stats: dict,
+    gstats: dict,
+    offset: float = 0.0,
+    ldata: dict | None = None,
+    lwr: float | None = None,
 ) -> float:
-    base, row = _effective_base(aug, champ, stats, gstats, offset)
+    base, row = _effective_base(aug, champ, stats, gstats, offset, ldata, lwr)
     fit = _fit_score(aug, champ)
     syn, _ = _synergy_score(aug, owned)
     if row is not None:
@@ -228,14 +265,22 @@ def _raw_score(
 
 
 def _percentiles(
-    catalog: Catalog | None, champ: Champion | None, owned: list[Augment],
-    stats: dict, gstats: dict, offset: float = 0.0,
+    catalog: Catalog | None,
+    champ: Champion | None,
+    owned: list[Augment],
+    stats: dict,
+    gstats: dict,
+    offset: float = 0.0,
+    ldata: dict | None = None,
+    lwr: float | None = None,
 ) -> list[float]:
     """把这个英雄可选的全部强化都打一遍分，作为百分位基准。"""
     pool = catalog.augments if catalog and catalog.augments else []
     if not pool:
         return []
-    return sorted(_raw_score(a, champ, owned, stats, gstats, offset) for a in pool)
+    return sorted(
+        _raw_score(a, champ, owned, stats, gstats, offset, ldata, lwr) for a in pool
+    )
 
 
 def _percentile(sorted_raw: list[float], value: float) -> float:
@@ -279,21 +324,24 @@ def recommend(
     owned = owned or []
     stats = load_stats(data_dir)
     gstats = load_global_stats(data_dir)
+    # 本机样本：局末自动累加，样本够（≥ local.MIN_PICKS）才会真的影响分数
+    ldata = local.load(data_dir)
+    lwr = local.win_rate(ldata)
     cmean = _champion_mean(stats, champ)
     gmean = (gstats.get("__mean__") or {}).get("perf")
     offset = (cmean - gmean) if (cmean is not None and gmean is not None) else 0.0
-    sorted_raw = _percentiles(catalog, champ, owned, stats, gstats, offset)
+    sorted_raw = _percentiles(catalog, champ, owned, stats, gstats, offset, ldata, lwr)
 
     out: list[Recommendation] = []
     for aug in offered:
         row = _row_for(stats, champ, aug)
         g = gstats.get(aug.api)
-        base, row = _effective_base(aug, champ, stats, gstats, offset)
+        base, row = _effective_base(aug, champ, stats, gstats, offset, ldata, lwr)
         fit = _fit_score(aug, champ)
         syn, notes = _synergy_score(aug, owned)
         # 必须和 _percentiles 用同一个公式，否则"分数"和"排名基准"两套算法，
         # 会出现"第 15 名却显示 79 分"这种事（之前就是这么错的）。
-        raw = _raw_score(aug, champ, owned, stats, gstats, offset)
+        raw = _raw_score(aug, champ, owned, stats, gstats, offset, ldata, lwr)
         pct = _percentile(sorted_raw, raw) if sorted_raw else 50.0
 
         reasons = list(notes)
@@ -311,6 +359,11 @@ def recommend(
             evidence.append(f"这英雄少有人拿它，按全英雄均值 {g.get('perf', 0):.0f} 估")
         elif champ is not None:
             evidence.append(f"全服都没有它的数据，按{aug.rarity_cn}档估")
+
+        if champ is not None:
+            lrow = local.row(ldata, champ.id, aug.api)
+            if lrow:
+                evidence.append(f"本机 {lrow['picks']} 次拿了它，赢 {lrow['wins']} 次")
 
         if fit >= 0.6 and champ is not None:
             reasons.append(f"契合{champ.cn}的{aug.tag_cn}需求")

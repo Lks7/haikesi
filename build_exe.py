@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
@@ -49,12 +50,57 @@ DEFAULT_CONFIG = """{
   "auto_interval": 2.0,
   "tags_on": true,
   "font_scale": 0.0,
+  "postgame_on": true,
+  "postgame_keep": 90.0,
   "ai_base_url": "https://api.deepseek.com/v1",
   "ai_model": "deepseek-chat",
   "ai_api_key": "",
   "ai_timeout": 15.0
 }
 """
+
+
+def _merge_config(path: Path) -> None:
+    """把这一版新增的配置项补进旧 config.json，玩家原来的值一个不动。
+
+    不补的后果：升级后新功能开着，但配置文件里找不到开关，
+    想关的人只能去猜字段名——上次加 font_scale 就是这么丢的。
+    """
+    try:
+        cur = json.loads(path.read_text(encoding="utf-8"))
+        tpl = json.loads(DEFAULT_CONFIG)
+    except Exception:  # noqa: BLE001
+        return
+    if not isinstance(cur, dict):
+        return
+    missing = {k: v for k, v in tpl.items() if k not in cur}
+    if not missing:
+        return
+    cur.update(missing)
+    path.write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"配置补齐新字段：{', '.join(missing)}")
+
+
+def trim_backups(keep: int = 3) -> int:
+    """只留最近 keep 个 _prev_* 回滚点，返回删掉的个数。
+
+    这些是打包时改名留下的旧产物，一个约 60MB。不清理的话打十几次就 1GB 了
+    （实测到过 1.2GB / 21 个）。只动 dist/ 下自己生成的目录，不碰别的东西。
+    """
+    if not DIST.is_dir():
+        return 0
+    dirs = sorted(DIST.glob("_prev_*"))
+    dropped = 0
+    for old in dirs[:-keep] if keep > 0 else dirs:
+        try:
+            shutil.rmtree(old)
+            dropped += 1
+        except Exception as exc:  # noqa: BLE001
+            # 有的环境会对"一次删几百个文件"做二次确认，删不动就停手，
+            # 打不成包的代价比留几个旧目录大得多。
+            print(f"  {old.name} 没删掉（{exc}），可以手动清 dist/_prev_*")
+            break
+    return dropped
 
 
 def build() -> int:
@@ -77,17 +123,14 @@ def build() -> int:
     ]
     # PyInstaller 会先删掉同名输出目录。如果那一步被系统拦下，打包就会整体失败，
     # 所以提前把旧产物改名挪开——只动 dist/ 下自己产生的 _prev_* 目录。
-    # 旧目录不在这里删：整目录递归删除容易被安全策略拦，留给人手动清更省事。
     out_dir = DIST / APP_NAME
     prev_dir = None
     if out_dir.exists():
         prev_dir = DIST / f"_prev_{int(time.time())}"
         out_dir.rename(prev_dir)
-        stale = sorted(DIST.glob("_prev_*"))[:-2]
-        if stale:
-            print("提示：dist 下旧版本目录可以手动删掉，省点空间：")
-            for old in stale:
-                print(f"  {old.name}")
+        dropped = trim_backups(keep=3)
+        if dropped:
+            print(f"已清理 {dropped} 个更旧的备份（保留最近 3 个回滚点）")
 
     print("正在打包…")
     r = subprocess.run(args, cwd=str(ROOT))
@@ -121,6 +164,7 @@ def build() -> int:
         print(f"已继承上一版配置：{old_cfg}")
     elif not cfg.exists():
         cfg.write_text(DEFAULT_CONFIG, encoding="utf-8")
+    _merge_config(cfg)
 
     (out / "使用说明.txt").write_text(README_TXT, encoding="utf-8")
 
@@ -136,12 +180,25 @@ README_TXT = """海克斯大乱斗助手
 
 怎么用
 ------
-1. 双击 ARAMHelper.exe，屏幕顶部会出现一条小横条：识别 / 自动 / 卡上 / 收起 / A- A+ / 截图 / 设置 / 退出。
+1. 双击 ARAMHelper.exe，屏幕顶部会出现一条小横条：识别 / 自动 / 卡上 / 收起 / A- A+ / 截图 / 战报 / 设置 / 退出。
 2. 进游戏（显示模式必须是无边框窗口，全屏独占截不到画面）。
 3. 什么都不用做：卡一刷出来（开局和 7/11/15 级），浮窗会自己弹出来告诉你拿哪张。
    横条上的【自动】亮着就表示自动模式开着，点它可以关掉/打开。
 4. 万一没自动弹，就按 F6 或者点横条上的【识别】手动扫一次。
 5. 点【收起】收起来。浮窗 25 秒（可在设置里改）后自己也会消失。
+
+打完一局：战报自己弹出来
+------------------------
+对局结束后会在屏幕上弹一块战报，四段：
+
+    你的海克斯   这局拿了哪些、每张在本英雄池里排多少、综合多少分
+    哪一轮选亏了  实际拿的比同轮最好的低 20 分以上才会点名
+    对面最胡     对面谁拿到了他池子里最适配的那张；读不到强化就说"按装备估"
+    出了什么装   最肥那个人的最终装备
+
+战报停留 90 秒。错过了就点横条上的【战报】再看。
+同一时间它会把"你拿了什么 + 赢没赢"记成本机样本，攒够 4 次才参与下一局的推荐。
+这些只存在你这台机器的 data/matches.jsonl 和 data/local_stats.json 里，删掉就清零。
 
 要结束程序
 ----------
@@ -257,4 +314,8 @@ data\\run.log 会记录每次启动、热键注册、识别结果。
 
 
 if __name__ == "__main__":
+    if "--trim" in sys.argv:
+        n = trim_backups(keep=3)
+        print(f"清理了 {n} 个旧备份")
+        raise SystemExit(0)
     raise SystemExit(build())

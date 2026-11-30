@@ -44,6 +44,46 @@ class SelfState:
     allies: list[str] = field(default_factory=list)
     enemies: list[str] = field(default_factory=list)
 
+
+@dataclass
+class PlayerSnap:
+    """结算用的单名玩家快照。装备带名字和单价，省得局末再去查表。"""
+
+    name: str = ""
+    champion: str = ""          # 本地化名，给人看
+    champion_key: str = ""      # 英文 key，查表用
+    raw_champion: str = ""      # 原始 rawChampionName，中文客户端只有它带英文 key
+    team: str = ""
+    level: int = 0
+    kills: int = 0
+    deaths: int = 0
+    assists: int = 0
+    gold: int = 0
+    items: list[dict] = field(default_factory=list)   # [{"id","name","price"}]
+    is_me: bool = False
+
+    @property
+    def item_ids(self) -> list[int]:
+        return [int(i["id"]) for i in self.items if i.get("id")]
+
+    @property
+    def item_names(self) -> list[str]:
+        return [i.get("name") or str(i.get("id")) for i in self.items if i.get("id")]
+
+    @property
+    def item_gold(self) -> int:
+        """装备总价。用来在没有强化数据时判断"谁最肥"，比 KDA 稳。"""
+        return sum(int(i.get("price") or 0) for i in self.items)
+
+
+@dataclass
+class FullState:
+    me: SelfState
+    players: list[PlayerSnap] = field(default_factory=list)
+    game_time: float = 0.0
+    mode: str = ""
+    result: str = ""            # "Win" / "Loss" / ""（没读到 GameEnd 事件）
+
     @property
     def augment_round(self) -> int:
         """当前该选第几轮强化：开局 / 7 / 11 / 15 级，共 4 轮。"""
@@ -73,45 +113,93 @@ def in_game() -> bool:
         return False
 
 
-def read_self_state() -> SelfState:
-    data = _get("allgamedata")
-    active = data.get("activePlayer") or {}
-    players = data.get("allPlayers") or []
-    game = data.get("gameData") or {}
-
-    # 认人：优先 riotId / riotIdGameName，老客户端只有 summonerName
+def _is_me(player: dict, active: dict) -> bool:
+    """认人：优先 riotId / riotIdGameName，老客户端只有 summonerName。"""
     names = {
         str(active.get(k) or "").lower()
         for k in ("riotId", "riotIdGameName", "summonerName")
     }
     names.discard("")
-    me = next(
-        (p for p in players if str(p.get("riotId") or "").lower() in names
-         or str(p.get("summonerName") or "").lower() in names),
-        None,
+    if not names:
+        return False
+    return (
+        str(player.get("riotId") or "").lower() in names
+        or str(player.get("summonerName") or "").lower() in names
     )
+
+
+def _snap(player: dict, active: dict) -> PlayerSnap:
+    scores = player.get("scores") or {}
+    items = []
+    for it in player.get("items") or []:
+        iid = it.get("itemID") or it.get("itemId")
+        if not iid:
+            continue
+        items.append(
+            {
+                "id": int(iid),
+                "name": str(it.get("displayName") or ""),
+                # 2999 的 price 是"当前总价"；查不到就记 0，别让它把估算带偏
+                "price": int(it.get("price") or 0),
+            }
+        )
+    return PlayerSnap(
+        name=str(player.get("riotId") or player.get("summonerName") or ""),
+        champion=str(player.get("championName") or ""),
+        champion_key=champion_key_of(player),
+        raw_champion=str(player.get("rawChampionName") or ""),
+        team=str(player.get("team") or ""),
+        level=int(player.get("level") or 0),
+        kills=int(scores.get("kills") or 0),
+        deaths=int(scores.get("deaths") or 0),
+        assists=int(scores.get("assists") or 0),
+        gold=int(player.get("gold") or 0),
+        items=items,
+        is_me=_is_me(player, active),
+    )
+
+
+def read_full() -> FullState:
+    """一次读全：自己 + 十个人。局末评价要用全员装备，只有这个接口有。"""
+    data = _get("allgamedata")
+    active = data.get("activePlayer") or {}
+    raw_players = data.get("allPlayers") or []
+    game = data.get("gameData") or {}
+
+    snaps = [_snap(p, active) for p in raw_players]
+    me = next((p for p in snaps if p.is_me), None)
     if me is None:
         # 兜底：activePlayer 里会带 championName 的旧版本
-        me = {"championName": active.get("championName") or ""}
+        me = PlayerSnap(champion=str(active.get("championName") or ""), is_me=True)
 
-    my_team = me.get("team")
-    allies, enemies = [], []
-    for p in players:
-        key = champion_key_of(p)
-        if p.get("team") == my_team:
-            allies.append(key)
-        else:
-            enemies.append(key)
+    my_team = me.team
+    allies = [p.champion_key for p in snaps if my_team and p.team == my_team]
+    enemies = [p.champion_key for p in snaps if my_team and p.team != my_team]
 
-    items = [it.get("itemID") for it in (me.get("items") or []) if it.get("itemID")]
+    result = ""
+    for ev in (data.get("events") or {}).get("Events") or []:
+        if str(ev.get("EventName") or "") == "GameEnd":
+            # Result 是相对"我"的："Win"/"Loss"，不是队伍编号
+            result = str(ev.get("Result") or "")
+            break
 
-    return SelfState(
-        champion=me.get("championName") or "",
-        raw_champion=me.get("rawChampionName") or "",
-        champion_key=champion_key_of(me),
-        level=int(me.get("level") or 0),
+    return FullState(
+        me=SelfState(
+            champion=me.champion,
+            raw_champion=me.raw_champion,
+            champion_key=me.champion_key,
+            level=me.level,
+            game_time=float(game.get("gameTime") or 0.0),
+            items=me.item_ids,
+            allies=allies,
+            enemies=enemies,
+        ),
+        players=snaps,
         game_time=float(game.get("gameTime") or 0.0),
-        items=items,
-        allies=allies,
-        enemies=enemies,
+        mode=str(game.get("gameMode") or ""),
+        result=result,
     )
+
+
+def read_self_state() -> SelfState:
+    return read_full().me
