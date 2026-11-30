@@ -67,11 +67,22 @@ def _fake(cat: Catalog) -> dict:
 def main() -> int:
     capture.set_dpi_aware()
     cat = Catalog()
-    rec = postgame.parse_lcu(_fake(cat), cat, my_name="测试玩家#0001", my_champion="AurelionSol")
-    rec.rounds = [
-        {"n": 1, "offered": [], "scores": {}},
-        {"n": 2, "offered": [], "scores": {}},
-    ]
+    # --real：用本地记下的最近一局真打的对局来渲染，比对合成数据更接近实况
+    real = "--real" in sys.argv
+    if real:
+        got = postgame.load_recent(1)
+        if not got:
+            print("本地还没有真实战绩，先跑一次 tools/probe_history.py 或 --history")
+            return 1
+        rec = got[-1]
+        print(f"用真实对局：{rec.ts} {rec.my_champion_cn} {rec.duration}s")
+    else:
+        rec = postgame.parse_lcu(_fake(cat), cat, my_name="测试玩家#0001", my_champion="AurelionSol")
+    if not rec.rounds:
+        rec.rounds = [
+            {"n": 1, "offered": [], "scores": {}},
+            {"n": 2, "offered": [], "scores": {}},
+        ]
     lines, summary = postgame.evaluate(rec, cat)
     print(f"战报 {len(lines)} 行，综合 {summary.get('avg')} 分")
     for ln in lines:
@@ -111,7 +122,8 @@ def main() -> int:
     i = (h // 2 * w + w // 2) * 4
     inside = (frame[i + 2], frame[i + 1], frame[i])
     OUT.mkdir(parents=True, exist_ok=True)
-    png = OUT / (sys.argv[1] if len(sys.argv) > 1 else "report_screen.png")
+    plain = [a for a in sys.argv[1:] if not a.startswith("--")]
+    png = OUT / (plain[0] if plain else "report_screen.png")
     capture.save_bgra_png(str(png), frame, w, h)
     print(f"内容中心 RGB={inside}　截图：{png}")
 
