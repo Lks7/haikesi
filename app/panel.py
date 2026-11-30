@@ -107,6 +107,8 @@ PRIMARY = color(30, 56, 52)
 PRIMARY_HOT = color(39, 73, 67)
 PRIMARY_DOWN = color(48, 90, 82)
 CLOSE_HOT = color(120, 46, 46)
+# 退出按钮的常态底色：暗红而不是普通灰，扫一眼就知道这里是"关掉它"。
+CLOSE_IDLE = color(56, 32, 38)
 TEXT = color(228, 228, 234)
 TEXT_DIM = color(138, 138, 150)
 ACCENT = color(126, 222, 198)
@@ -124,7 +126,9 @@ BUTTONS = (
     ("bigger", "A+", 34, "normal"),
     ("calibrate", "截图", 44, "normal"),
     ("setup", "设置", 44, "normal"),
-    ("quit", "×", 26, "close"),
+    # 原来这里只有一个 26px 宽的「×」，灰字藏在最右边，玩家根本认不出那是退出，
+    # 只能去任务管理器结束进程。改成常显的红字「退出」，点两下才真的退。
+    ("quit", "退出", 44, "close"),
 )
 
 user32.CreateWindowExW.restype = wintypes.HWND
@@ -344,7 +348,7 @@ class ControlPanel:
         cy = h // 2
         if armed:
             title_box = (s(PAD), 0, s(PAD) + s(TITLE_W), h)
-            self._text(hdc, "确认退出?", title_box, RED, s(10), 600)
+            self._text(hdc, "再点一次", title_box, RED, s(10), 600)
         else:
             dot = GOLD if self._busy else ACCENT
             r = s(3)
@@ -370,15 +374,21 @@ class ControlPanel:
                     bgc = BTN_DOWN if down else (BTN_HOT if hot else BTN)
                     fg = TEXT_DIM
             elif kind == "close":
-                bgc = CLOSE_HOT if (hot or armed) else BTN
-                fg = RED if (hot or armed) else TEXT_DIM
+                # 常态就是红字 + 暗红底：它是常驻窗口唯一能退出的地方，
+                # 不能只在鼠标悬停时才变得像个关闭键。
+                bgc = CLOSE_HOT if (hot or armed) else CLOSE_IDLE
+                fg = color(255, 150, 140) if (hot or armed) else RED
             else:
                 bgc = BTN_DOWN if down else (BTN_HOT if hot else BTN)
                 fg = TEXT
             self._round(hdc, (x0, y0, x1, y1), bgc, s(7))
             text = "识别中" if (action == "scan" and self._busy) else label
-            px = s(15) if kind == "close" else s(12)
-            self._text(hdc, text, (x0, y0, x1, y1), fg, px, 600 if kind == "primary" else 400)
+            if action == "quit" and armed:
+                # 第一下点完就地变成"确认?"，眼睛不用从右边跑回左边标题区找提示
+                text = "确认?"
+            # 退出是两个字，字号跟其他按钮一致就塞不进 44 宽的格子
+            px = s(11) if kind == "close" else s(12)
+            self._text(hdc, text, (x0, y0, x1, y1), fg, px, 600 if kind in ("primary", "close") else 400)
 
     def _paint(self, hwnd) -> None:
         ps = PAINTSTRUCT()

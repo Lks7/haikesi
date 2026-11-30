@@ -1,0 +1,102 @@
+321 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.10
+321 INFO: Python: 3.13.14
+345 INFO: Platform: Windows-11-10.0.22631-SP0
+345 INFO: Python environment: C:\Users\breeze\WorkBuddy\2026-11-29-18-51-04\aram-mayhem-helper\.venv
+349 INFO: wrote C:\Users\breeze\WorkBuddy\2026-11-29-18-51-04\aram-mayhem-helper\build\ARAMHelper.spec
+353 INFO: Removing temporary files and cleaning cache in C:\Users\breeze\AppData\Local\pyinstaller
+2711 INFO: Module search paths (PYTHONPATH):
+['C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper',
+ 'D:\\workbuddy\\resources\\app.asar.unpacked\\cli\\vendor\\sandbox-center-runtime-kit\\shim',
+ 'C:\\Users\\breeze\\.workbuddy\\binaries\\python\\versions\\3.13.12\\python313.zip',
+ 'C:\\Users\\breeze\\.workbuddy\\binaries\\python\\versions\\3.13.12\\DLLs',
+ 'C:\\Users\\breeze\\.workbuddy\\binaries\\python\\versions\\3.13.12\\Lib',
+ 'C:\\Users\\breeze\\.workbuddy\\binaries\\python\\versions\\3.13.12',
+ 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv',
+ 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages',
+ 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper']
+3361 INFO: Appending 'datas' from .spec
+3369 INFO: checking Analysis
+3370 INFO: Building Analysis because Analysis-00.toc is non existent
+3370 INFO: Looking for Python shared library...
+3370 INFO: Using Python shared library: C:\Users\breeze\.workbuddy\binaries\python\versions\3.13.12\python313.dll
+3370 INFO: Running Analysis Analysis-00.toc
+3370 INFO: Target bytecode optimization level: 0
+3370 INFO: Initializing module dependency graph...
+3371 INFO: Initializing module graph hook caches...
+3385 INFO: Analyzing modules for base_library.zip ...
+5659 INFO: Processing standard module hook 'hook-math.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+5673 INFO: Processing standard module hook 'hook-heapq.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+5772 INFO: Processing standard module hook 'hook-encodings.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+7877 INFO: Processing standard module hook 'hook-pickle.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+8940 INFO: Caching module dependency graph...
+8967 INFO: Analyzing C:\Users\breeze\WorkBuddy\2026-11-29-18-51-04\aram-mayhem-helper\run_helper.py
+9035 INFO: Processing standard module hook 'hook-sysconfig.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+9039 INFO: Processing standard module hook 'hook-_ctypes.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+9127 INFO: Processing standard module hook 'hook-difflib.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+9276 INFO: Processing standard module hook 'hook-multiprocessing.util.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+9489 INFO: Processing standard module hook 'hook-xml.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+10114 INFO: Processing standard module hook 'hook-winrt.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\winrt\\__pyinstaller'
+10562 INFO: Processing standard module hook 'hook-platform.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+10574 INFO: Processing pre-safe-import-module hook 'hook-typing_extensions.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+10575 INFO: SetuptoolsInfo: initializing cached setuptools info...
+12109 INFO: Analyzing hidden import 'winrt.__pyinstaller'
+12110 INFO: Analyzing hidden import 'winrt.__pyinstaller.hook-winrt'
+12113 INFO: Analyzing hidden import 'winrt.system.hresult'
+12115 INFO: Processing module hooks (post-graph stage)...
+12156 INFO: Performing binary vs. data reclassification (78 entries)
+12171 INFO: Looking for ctypes DLLs
+12215 INFO: Analyzing run-time hooks ...
+12217 INFO: Including run-time hook 'pyi_rth_pkgutil.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+12219 INFO: Including run-time hook 'pyi_rth_multiprocessing.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+12221 INFO: Including run-time hook 'pyi_rth_inspect.py' from 'C:\\Users\\breeze\\WorkBuddy\\2026-11-29-18-51-04\\aram-mayhem-helper\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+12228 INFO: Creating base_library.zip...
+12245 INFO: Looking for dynamic libraries
+12850 INFO: Extra DLL search directories (AddDllDirectory): []
+12850 INFO: Extra DLL search directories (PATH): []
+13238 INFO: Warnings written to C:\Users\breeze\WorkBuddy\2026-11-29-18-51-04\aram-mayhem-helper\build\ARAMHelper\warn-ARAMHelper.txt
+13255 INFO: Graph cross-reference written to C:\Users\breeze\WorkBuddy\2026-11-29-18-51-04\aram-mayhem-helper\build\ARAMHelper\xref-ARAMHelper.html
+13283 INFO: checking PYZ
+13283 INFO: Building PYZ because PYZ-00.toc is non existent
+13283 INFO: Building PYZ (ZlibArchive) C:\Users\breeze\WorkBuddy\2026-11-29-18-51-04\aram-mayhem-helper\build\ARAMHelper\PYZ-00.pyz
+13508 INFO: Building PYZ (ZlibArchive) C:\Users\breeze\WorkBuddy\2026-11-29-18-51-04\aram-mayhem-helper\build\ARAMHelper\PYZ-00.pyz completed successfully.
+13518 INFO: checking PKG
+13518 INFO: Building PKG because PKG-00.toc is non existent
+13518 INFO: Building PKG (CArchive) ARAMHelper.pkg
+13536 INFO: Building PKG (CArchive) ARAMHelper.pkg completed successfully.
+13539 INFO: Bootloader C:\Users\breeze\WorkBuddy\2026-11-29-18-51-04\aram-mayhem-helper\.venv\Lib\site-packages\PyInstaller\bootloader\Windows-64bit-intel\runw.exe
+13539 INFO: checking EXE
+13539 INFO: Building EXE because EXE-00.toc is non existent
+13539 INFO: Building EXE from EXE-00.toc
+13539 INFO: Copying bootloader EXE to C:\Users\breeze\WorkBuddy\2026-11-29-18-51-04\aram-mayhem-helper\build\ARAMHelper\ARAMHelper.exe
+13552 INFO: Copying icon to EXE
+13562 INFO: Copying 0 resources to EXE
+13562 INFO: Embedding manifest in EXE
+13572 INFO: Appending PKG archive to EXE
+13584 INFO: Fixing EXE headers
+13633 INFO: Building EXE from EXE-00.toc completed successfully.
+13636 INFO: checking COLLECT
+13636 INFO: Building COLLECT because COLLECT-00.toc is non existent
+13637 INFO: Building COLLECT COLLECT-00.toc
+14226 INFO: Building COLLECT COLLECT-00.toc completed successfully.
+14230 INFO: Build complete! The results are available in: C:\Users\breeze\WorkBuddy\2026-11-29-18-51-04\aram-mayhem-helper\dist
+提示：dist 下旧版本目录可以手动删掉，省点空间：
+  _prev_1795953755
+  _prev_1795955699
+  _prev_1795955804
+  _prev_1795957684
+  _prev_1795958479
+  _prev_1795958561
+  _prev_1795958693
+  _prev_1795960966
+  _prev_1795964183
+  _prev_1795966149
+  _prev_1795966213
+  _prev_1796035804
+  _prev_1796035978
+  _prev_1796036172
+  _prev_1796037418
+正在打包…
+已继承上一版配置：C:\Users\breeze\WorkBuddy\2026-11-29-18-51-04\aram-mayhem-helper\dist\_prev_1796040518\data\config.json
+
+完成：C:\Users\breeze\WorkBuddy\2026-11-29-18-51-04\aram-mayhem-helper\dist\ARAMHelper
+体积：27.8 MB（其中 data 3.9 MB，数据 5 个文件）
