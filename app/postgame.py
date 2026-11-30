@@ -67,7 +67,8 @@ class PlayerLine:
 @dataclass
 class MatchRecord:
     ts: str = ""
-    source: str = ""                 # "lcu" / "live"
+    source: str = ""                 # "lcu" / "live" / "history"
+    game_id: str = ""                # 客户端对局 id，用来去重（同一局别记两遍）
     mode: str = ""
     duration: int = 0                # 秒
     win: bool | None = None
@@ -83,7 +84,22 @@ class MatchRecord:
 
     @property
     def enemies(self) -> list[PlayerLine]:
+        """真正的对手。按队伍筛，不能只按"是不是我"——
+        10 人局里有 4 个队友，混进来会让他们抢走"对面最胡"的名额。
+        """
+        me = self.me
+        if me is not None and me.team:
+            foes = [p for p in self.players if not p.is_me and p.team != me.team]
+            if foes:
+                return foes
         return [p for p in self.players if not p.is_me]
+
+    @property
+    def allies(self) -> list[PlayerLine]:
+        me = self.me
+        if me is None or not me.team:
+            return []
+        return [p for p in self.players if not p.is_me and p.team == me.team]
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -219,7 +235,8 @@ def _item_ids(player: dict) -> tuple[list[int], int]:
     return ids, gold
 
 
-def parse_lcu(raw: dict, catalog: Catalog, my_name: str = "", my_champion: str = "") -> MatchRecord:
+def parse_lcu(raw: dict, catalog: Catalog, my_name: str = "",
+              my_champion: str = "", my_puuid: str = "") -> MatchRecord:
     """把 LCU 结算块翻成统一结构。认不出玩家就返回一条带 note 的空记录。"""
     players = _player_list(raw)
     rec = MatchRecord(
@@ -245,9 +262,12 @@ def parse_lcu(raw: dict, catalog: Catalog, my_name: str = "", my_champion: str =
         if champ is None and cname:
             champ = catalog.champion_by_any(cname)
         key = champ.key if champ else cname
-        is_me = bool(name_low and pname.lower() == name_low) or bool(
-            not name_low and champ_low and key.lower() == champ_low
-        )
+        # puuid 最可靠：历史战绩里 participants 根本没有名字，只有 participantId，
+        # 名字在另一个数组里。按名字认会在改名/同名时抓错人。
+        pid = str(_first(p, "puuid", "currentAccountId") or "")
+        is_me = bool(my_puuid and pid and pid == my_puuid) or bool(
+            name_low and pname.lower() == name_low
+        ) or bool(not name_low and not my_puuid and champ_low and key.lower() == champ_low)
         team = str(_first(p, "teamId", "team") or "")
         ids, gold = _item_ids(p)
         if not gold:

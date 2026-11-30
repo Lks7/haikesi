@@ -5,6 +5,7 @@
     python -m app.main --setup        # 只打开按键设置
     python -m app.main --once         # 识别一次就退出（调试用）
     python -m app.main --demo         # 不进游戏，直接弹一块真浮窗看效果
+    python -m app.main --history      # 只补一次历史战绩，然后退出
 
 默认热键（可在设置窗里改，也可用 F8 随时打开设置）：
     F6 识别三张卡    F7 收起    F8 设置    F9 标定截图
@@ -23,7 +24,7 @@ from . import build as build_data
 from . import capture, detect, game
 from . import ai as ai_mod
 from . import config as config_mod
-from . import lcu, local, match, ocr, postgame
+from . import lcu, local, history, match, ocr, postgame
 from . import score as scoring
 from .catalog import Catalog
 from .config import Config
@@ -798,11 +799,42 @@ class App:
             lines = []
         self.events.put(("postgame", lines))
 
-    def _build_report(self, full, rounds, champ_key, me_name) -> list[dict]:
-        rec = None
-        raw = None
+    def _wait_history(self, champ_key: str, wait: float = 55.0):
+        """等这一局进战绩库。拿到就直接返回，拿不到返回 None 让调用方降级。
+
+        怎么确认"是这一局"：战绩里的 game_id 必须还没记过，并且英雄对得上。
+        对局刚结束时战绩可能还没写进去，所以要轮询；一旦入库，10 个人的
+        强化、装备、胜负、队伍全都是官方数据。
+        """
+        before = history.seen_ids()
+        deadline = time.time() + wait
+        tries = 0
+        while time.time() < deadline:
+            tries += 1
+            try:
+                recs, why = history.pull(self.catalog, limit=3)
+            except Exception as exc:  # noqa: BLE001
+                log(f"读战绩失败：{exc}")
+                return None
+            for rec in recs:            # pull 返回新的在前
+                if rec.game_id and rec.game_id in before:
+                    continue
+                if champ_key and rec.my_champion.lower() != champ_key.lower():
+                    continue
+                log(f"战绩命中：{rec.game_id} {rec.my_champion_cn}，{len(rec.players)} 人")
+                return rec
+            if not recs and why:
+                log(f"战绩：{why}")
+                if "连不上" in why:
+                    return None
+            time.sleep(8)
+        log(f"等了 {wait:.0f} 秒战绩还没入库（试了 {tries} 次）")
+        return None
+
+    def _wait_eog(self, me_name: str, champ_key: str, wait: float = 35.0):
+        """退路：老的结算块。字段名各版本不一样，所以只当备份用。"""
         reason = ""
-        deadline = time.time() + 90
+        deadline = time.time() + wait
         while time.time() < deadline:
             raw, why = lcu.fetch_postgame()
             if raw:
@@ -814,12 +846,42 @@ class App:
                     reason = f"结算数据解析失败：{exc}"
                 else:
                     if cand.me is not None or len(cand.players) >= 2:
-                        rec = cand
-                        break
+                        return cand, raw, ""
                     reason = cand.note or "结算里没认出自己"
             else:
                 reason = why
             time.sleep(5)
+        return None, None, reason
+
+    def sync_history(self, quiet: bool = True) -> tuple[int, int, str]:
+        """把最近的对局补进本地。启动时跑一次，也能手动触发。"""
+        added, total, msg = history.sync(self.catalog, limit=20)
+        log(f"补历史：{msg}")
+        if added and not quiet:
+            self.say(f"补进 {added} 局战绩", "great", 6)
+        return added, total, msg
+
+    def _startup_sync(self) -> None:
+        time.sleep(6)
+        if not self.cfg.postgame_on:
+            return
+        try:
+            self.sync_history(quiet=True)
+        except Exception as exc:  # noqa: BLE001
+            log(f"补历史失败：{exc}")
+
+    def _build_report(self, full, rounds, champ_key, me_name) -> list[dict]:
+        rec = None
+        raw = None
+        reason = ""
+        # 第一优先：客户端的历史战绩。10 个人的强化都是官方数据，
+        # 不用等结算界面、也不用从截图上猜，唯一代价是它要等战绩入库。
+        rec = self._wait_history(champ_key, wait=55.0)
+        if rec is not None:
+            rec.rounds = rounds
+            rec.note = (rec.note + "；" if rec.note else "") + "取自客户端战绩"
+        else:
+            rec, raw, reason = self._wait_eog(me_name, champ_key, wait=35.0)
 
         if rec is None:
             # 降级：用局内最后一帧。装备和阵容是全的，只是没有强化。
@@ -984,6 +1046,9 @@ class App:
             return 0
 
         threading.Thread(target=self.poll_game, daemon=True).start()
+        # 启动后补一次历史战绩：客户端一开就能把过去十几局的强化/出装收进来，
+        # 不用等每一局打完。延迟几秒，别和 OCR 初始化抢那点时间。
+        threading.Thread(target=self._startup_sync, daemon=True).start()
 
         if not use_ui:
             log("控制台模式：回车识别一次，q 退出。")
@@ -1119,6 +1184,13 @@ def main() -> int:
         if new is not None:
             config_mod.save(new)
             log(f"已保存：{new.bindings}")
+        return 0
+
+    if "--history" in args:
+        # 命令行补一次历史战绩：给"只想把过去几十局收进来、不想开界面"的场景
+        added, total, msg = history.sync(catalog, limit=20)
+        log(msg)
+        print(msg)
         return 0
 
     app = App(catalog, cfg)
