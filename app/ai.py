@@ -38,7 +38,9 @@ SYSTEM_PROMPT = (
     "op.gg 数字给一个保守的判断，**不要描述它的具体效果或数值**，措辞上留有余地。\n"
     "4. 如果某张卡在该英雄身上没有实测样本，就结合全英雄均值和英雄机制判断，"
     "不要假装它有本英雄数据。\n"
-    "5. 输出必须是严格的 JSON，不要 markdown 代码块，不要任何解释性前后缀。\n"
+    "5. 界面上不显示任何统计口径，所以你**不要提样本量、全英雄均值、百分位、分数**"
+    "这些词，也别解释数据是怎么估出来的——玩家要的是结论和理由。\n"
+    "6. 输出必须是严格的 JSON，不要 markdown 代码块，不要任何解释性前后缀。\n"
 )
 
 JSON_SHAPE = '{"reasons":[{"id":"强化的api字段","why":"一句话解释"}]}'
@@ -133,9 +135,14 @@ def _card_line(i: int, rec, ai_offered: bool) -> str:
         bits.append("本英雄无实测样本（op.gg 未覆盖）")
     if rec.pop is not None:
         bits.append(f"选取率={rec.pop:.1f}%")
-    bits.append(f"程序综合分={rec.score:.0f}/100，梯队={rec.grade}")
+    bits.append(f"程序综合分={rec.score:.0f}/100")
+    if rec.verdict:
+        bits.append(f"程序结论={rec.verdict}")
     if rec.reasons:
         bits.append("程序给的理由=" + "；".join(rec.reasons))
+    if rec.evidence:
+        # 数据口径只用来让模型知道"这条有多可信"，明确告诉它别复述给玩家
+        bits.append("数据口径（仅供你判断可信度，不要写进解释）=" + "；".join(rec.evidence))
     desc = (aug.desc or "").strip().replace("\n", " ")
     # 有文案就直说；没有就明确标注，让模型知道这里它是瞎的（而不是自由发挥）
     if desc:

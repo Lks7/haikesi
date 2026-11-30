@@ -25,6 +25,17 @@ MAX_WIDTH_RATIO = 0.24
 SLOT_SPACING = 0.194
 NAME_WIDTH = 0.06
 
+# 卡名在整张卡的中上部。实测（4K 原生像素、真实对局截图）：
+# 卡名中心到卡顶边 ≈ 500px，相邻卡中心距 ≈ 715px，所以比例是 0.70。
+# 为什么用"卡间距"而不是"卡名高度"当尺子：卡名框的高度是 OCR 出来的，
+# 差 1px 乘以 12 就成了 12px 误差（三块底边一高一低）；卡间距是三个卡名中心
+# 的坐标差，稳定得多，而且同样是纯比例、跟着 UI 缩放走。
+NAME_CY_TO_CARD_TOP = 0.70
+# 只有一张卡、量不出间距时的退路
+CARD_TOP_IN_NAME_H = 12.0
+# 卡宽约等于相邻卡中心距的 0.93；贴卡提示只占 0.86，留出缝隙免得三块连成一条。
+TAG_W_IN_SPACING = 0.86
+
 
 @dataclass
 class Card:
@@ -82,6 +93,35 @@ def _dedupe_by_slot(items: list[Card]) -> list[Card]:
         if all(abs(c.box.cx - k.box.cx) >= min_gap for k in kept):
             kept.append(c)
     return kept
+
+
+def card_top(card: Card, spacing: float | None = None) -> float:
+    """这张卡的顶边在图里的 y。靠卡名反推，不需要标定。
+
+    spacing = 相邻卡中心距（像素）。给了就用它当尺子，没给就退回"卡名高度 ×12"。
+    """
+    if spacing:
+        return card.box.cy - NAME_CY_TO_CARD_TOP * spacing
+    return card.box.y - CARD_TOP_IN_NAME_H * card.box.h
+
+
+def tag_slots(cards: list[Card], img_w: int) -> list[tuple[float, float, int]]:
+    """每张卡该把提示贴在哪儿：[(中心x, 卡顶y, 盒宽), ...]，按从左到右。
+
+    卡间距优先用"这一帧真实量到的"，退不出来才用屏宽比例——三张卡的中心距
+    在实战里会因 UI 缩放略变，用真值比用常量稳。
+    """
+    if not cards:
+        return []
+    ordered = sorted(cards, key=lambda d: d.box.cx)
+    xs = [c.box.cx for c in ordered]
+    gaps = [b - a for a, b in zip(xs, xs[1:]) if b - a > 0]
+    spacing = sorted(gaps)[len(gaps) // 2] if gaps else img_w * SLOT_SPACING
+    box_w = int(max(120.0, spacing * TAG_W_IN_SPACING))
+    # 同一排三张卡的顶边在同一条线上，所以只取一个 y（取中位数）。
+    tops = sorted(card_top(c, spacing) for c in ordered)
+    top = tops[len(tops) // 2]
+    return [(c.box.cx, top, box_w) for c in ordered]
 
 
 def expected_rects(cards: list[Card], img_w: int, img_h: int) -> list[tuple[int, int, int, int]]:

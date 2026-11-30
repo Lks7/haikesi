@@ -29,7 +29,20 @@ from .catalog import Catalog
 from .config import Config
 from .hotkeys import Hotkeys
 from .layout import load_layout, name_rects
-from .overlay import BLUE, DIM, GOLD, GREY, RED, TEAL, WHITE, Overlay, auto_scale
+from .overlay import (
+    ASH,
+    BLUE,
+    DIM,
+    GOLD,
+    GOLD_HOT,
+    GREY,
+    RED,
+    TEAL,
+    WHITE,
+    Overlay,
+    auto_scale,
+)
+from .tags import CardTags
 from .panel import ControlPanel
 
 DATA = config_mod.DATA
@@ -43,6 +56,11 @@ HIDE_AFTER = 25.0   # 浮窗自动收起时间（配置里可改）
 # 语义 tone -> 颜色。渲染层只认 tone，换配色时不用改业务代码。
 TONE = {
     "title": GOLD,
+    # 四档结论词：金 = 无敌（贴卡块还会亮光晕），青 = 很合适，白 = 能用，暗 = 别拿
+    "win": GOLD_HOT,
+    "great": TEAL,
+    "ok": WHITE,
+    "bad": ASH,
     "hot": TEAL,
     "rec": WHITE,
     "reason": GREY,
@@ -51,6 +69,14 @@ TONE = {
     "sub": GREY,
     "faint": DIM,
     "warn": RED,
+}
+
+# 贴卡块顶部色条：按四档结论着色（比原来按名次着色更直觉）
+TAG_ACCENT = {
+    scoring.VERDICT_INVINCIBLE: GOLD_HOT,
+    scoring.VERDICT_GREAT: TEAL,
+    scoring.VERDICT_OK: WHITE,
+    scoring.VERDICT_BAD: ASH,
 }
 
 
@@ -113,6 +139,7 @@ class App:
         self.builds = build_data.BuildIndex()
         self.layout = load_layout(LAYOUT_FILE)
         self.overlay: Overlay | None = None
+        self.tags = None                     # CardTags：贴三张卡上方的那三块
         self.hotkeys: Hotkeys | None = None
         self.panel: ControlPanel | None = None
         self.events: queue.Queue = queue.Queue()
@@ -130,6 +157,10 @@ class App:
         self._last_cost = 0.0
         self._miss_saved = 0.0
         self._last_payload: list[dict] | None = None   # 改字号后原样重画用
+        self._frame_origin = (0, 0)   # 客户区在屏幕上的左上角，贴卡提示要用它换算
+        self._frame_size = (0, 0)
+        self._last_tags: list = []    # 三张卡上方的三块内容，收起/重画时要用
+        self._empty_scans = 0          # 连续几次没扫到卡（卡选完就收掉贴卡提示）
 
     # ---------- 小工具 ----------
     @staticmethod
@@ -229,6 +260,8 @@ class App:
         try:
             x, y, w, h = capture.client_rect(hwnd)
             frame = capture.grab(x, y, w, h)
+            self._frame_origin = (x, y)
+            self._frame_size = (w, h)
         except Exception as exc:  # noqa: BLE001
             return None, 0.0, f"抓屏失败：{exc}"
 
@@ -370,13 +403,62 @@ class App:
         else:
             lines.append({"text": "出装　要先认出英雄才能给", "tone": "faint", "size": 12})
         self._kick_ai(fp, champ, recs)
+        self._last_tags = self._tag_items(cards, recs, reasons)
         return lines
+
+    def _tag_items(self, cards, recs, reasons: dict[str, str]) -> list:
+        """把推荐拆成三份，配到三张卡上。坐标换成屏幕坐标（+客户区原点）。
+
+        只给"有真实位置"的卡贴：布局回退路径造出来的假卡 box 是 (0,0,1,1)，
+        贴上去三块会堆在屏幕左上角。
+        """
+        if not self.tags or not self.cfg.tags_on:
+            return []
+        real = [c for c in cards if c.box.w > 8 and c.box.h > 8]
+        if not real:
+            return []
+        by_api = {r.aug.api: r for r in recs}
+        ox, oy = self._frame_origin
+        img_w = self._frame_size[0] or 1920
+        out = []
+        # tag_slots 按 cx 从左到右返回，和 real 的排序保持一一对应
+        for card, (cx, top_y, box_w) in zip(sorted(real, key=lambda d: d.box.cx),
+                                           detect.tag_slots(real, img_w)):
+            r = by_api.get(card.aug.api)
+            if r is None:
+                continue
+            lines = scoring.format_tag_lines(r, reasons.get(card.aug.api), box_w)
+            # 顶部色条跟着结论走：金色 = 无敌（还会亮光晕），青 = 很合适，
+            # 白 = 能用，暗 = 别拿。三块并排时一眼分出高下。
+            accent = TAG_ACCENT.get(r.verdict, ASH)
+            out.append((ox + cx, oy + top_y, box_w, lines, accent, r.invincible))
+        return out
+
+    def toggle_tags(self) -> None:
+        """控制条上的【卡上】：临时关掉贴卡提示，只看大浮窗。"""
+        self.cfg.tags_on = not self.cfg.tags_on
+        if self.panel:
+            self.panel.set_toggle("tags", self.cfg.tags_on)
+        try:
+            config_mod.save(self.cfg)
+        except Exception as exc:  # noqa: BLE001
+            log(f"设置没存上：{exc}")
+        log(f"卡上提示：{'开' if self.cfg.tags_on else '关'}")
+        if not self.cfg.tags_on:
+            if self.tags:
+                self.tags.hide()
+            return
+        # 现在屏幕上还摆着上一轮的内容，直接按新设置重画，不用等下次识别
+        if self._last_cards:
+            self.emit(self._lines(self._last_cards, self._last_cost))
 
     def scan(self) -> list[dict]:
         cards, cost, err = self._detect()
         if err:
+            self._last_tags = []      # 报错时不能让上一轮的三块还挂在卡上方
             return self._msg(err, "warn")
         if not cards:
+            self._last_tags = []
             hint = "没看到强化卡。确认三张卡已经刷出来（还没选），且游戏在无边框窗口模式下。"
             if not LAYOUT_FILE.exists():
                 hint += f"\n还认不出来就按 {self.cfg.hotkey_calibrate} 存一张截图，把图发我调定位。"
@@ -407,7 +489,18 @@ class App:
             self.busy = False
         # 两张也弹：只认出两张时什么都不弹，人会以为功能坏了。
         # 一张都不认才是真的没看到卡（或者不在选卡界面）。
-        if err or not cards or len(cards) < 2:
+        if err or not cards:
+            self._empty_scans += 1
+            # 连扫两次都看不到卡 = 已经选完了。三块贴卡提示立刻收掉：
+            # 它们贴在屏幕中上部，卡没了还挂着会一直挡着看地图；
+            # 大浮窗留在角落，玩家可能还要看出装，不动它。
+            if self._empty_scans >= 2 and self.tags and self._last_tags:
+                self._last_tags = []
+                self.tags.hide()
+                log("卡已选完，贴卡提示收起")
+            return
+        self._empty_scans = 0
+        if len(cards) < 2:
             return
 
         key = frozenset(c.aug.api for c in cards)
@@ -421,7 +514,7 @@ class App:
         self.emit(self._lines(cards, cost))
 
     # ---------- 输出 ----------
-    def emit(self, lines: list[dict], keep: float | None = None) -> None:
+    def emit(self, lines: list[dict], keep: float | None = None, with_tags: bool = True) -> None:
         for ln in lines:
             log(ln["text"])
         if self.overlay is None:
@@ -436,10 +529,19 @@ class App:
             for ln in lines
         ]
         self._last_payload = payload
-        self.overlay.show(payload, keep if keep is not None else float(self.cfg.show_seconds))
+        seconds = keep if keep is not None else float(self.cfg.show_seconds)
+        self.overlay.show(payload, seconds)
+        # 三块贴卡提示跟着主浮窗一起出现、一起收起，时长为同一个值。
+        # 但状态提示（with_tags=False）不能带它们：那句话只活 4~8 秒，
+        # 顺手把三块的倒计时也压短，卡还在屏幕上它们就先消失了。
+        if self.tags and with_tags:
+            if self._last_tags and self.cfg.tags_on:
+                self.tags.show(self._last_tags, seconds)
+            else:
+                self.tags.hide()
 
     def say(self, text: str, tone: str = "sub", keep: float = 6.0) -> None:
-        self.emit([{"text": text, "tone": tone, "size": 13}], keep=keep)
+        self.emit([{"text": text, "tone": tone, "size": 13}], keep=keep, with_tags=False)
 
     # ---------- 字号 ----------
     def bump_scale(self, delta: float) -> None:
@@ -455,12 +557,18 @@ class App:
             return
         self.cfg.font_scale = new
         got = self.overlay.set_scale(new)
+        if self.tags:
+            # 三块贴卡提示必须跟着一起换字号，否则字变大了它们还是老尺寸，
+            # 盒宽不变会把字挤成三行
+            self.tags.set_scale(new)
         try:
             config_mod.save(self.cfg)
         except Exception as exc:  # noqa: BLE001
             log(f"字号没存上：{exc}")
         log(f"浮窗字号 {got:.2f}×")
-        # 把刚才那块内容按新字号重画一遍，让人立刻看到差别
+        # 把刚才那块内容按新字号重画一遍，让人立刻看到差别。
+        # 三块贴卡提示不用在这里重放：它们记着"底边贴着卡顶"的锚点，
+        # 收到 WM_RESCALE 后会自己按新高度重新落位（重放反而会把倒计时压到 6 秒）。
         if self._last_payload:
             self.overlay.show(self._last_payload, 6)
         else:
@@ -729,6 +837,14 @@ class App:
             alert("浮窗创建失败，请改用命令行模式查看日志")
             return 1
 
+        # 贴卡的三块小窗：和主浮窗同一套字号、同透明度，位置每次按卡算
+        self.tags = CardTags(scale=self.overlay.scale, alpha=int(self.cfg.alpha))
+        self.tags.start()
+        log(
+            "卡上提示：%s（三块贴在三张卡上方）"
+            % ("开" if self.cfg.tags_on else "关")
+        )
+
         self.hotkeys = Hotkeys(self.cfg, self.events).start()
         log("已启动，等待热键")
 
@@ -756,8 +872,12 @@ class App:
                         self.scan_once()
                     elif payload == "auto":
                         self.toggle_auto()
+                    elif payload == "tags":
+                        self.toggle_tags()
                     elif payload == "hide":
                         self.overlay.hide()
+                        if self.tags:
+                            self.tags.hide()
                     elif payload == "setup":
                         self.open_settings()
                     elif payload == "calibrate":

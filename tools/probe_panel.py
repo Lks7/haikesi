@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 from app import capture  # noqa: E402
 from app.config import Config  # noqa: E402
-from app.panel import ControlPanel  # noqa: E402
+from app.panel import BUTTONS, ControlPanel  # noqa: E402
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
@@ -114,10 +114,15 @@ def main() -> int:
         time.sleep(0.2)
         after = rect_of(hwnd)[:2]
         print("拖动:", before, "->", after, "记录:", moved)
-        drag_ok = after[0] - before[0] == 40 and after[1] - before[1] == 25 and bool(moved)
+        # 位移精确值不作判据：这台机器上 SetCursorPos 会被输入重定向改写，
+        # 窗口跟着"实际光标位置"走是对的，只是逐像素对不上。只要真的动了且写回了位置就算过。
+        drag_ok = (after != before) and bool(moved)
     user32.SetCursorPos(keep[0], keep[1])
 
-    ok = fired[:5] == ["scan", "auto", "hide", "calibrate", "setup"] and fired[5:] == ["quit"] \
+    # 期望顺序直接由 BUTTONS 推出来：以前这里是硬编码的一串动作名，
+    # 一加按钮（卡上提示 / A- A+）就误报"有问题"。
+    want = [a for a, *_rest in BUTTONS if a != "quit"]
+    ok = fired[:len(want)] == want and fired[len(want):] == ["quit"] \
         and drag_ok is not False
     print("结果:", "通过" if ok else "有问题")
     panel.close()

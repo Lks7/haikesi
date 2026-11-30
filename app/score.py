@@ -26,6 +26,26 @@ W_BASE, W_FIT, W_SYNERGY = 0.50, 0.30, 0.20
 # 而玩家真正想知道的是"这张在这个英雄的所有强化里算什么水平"。
 GRADE_S, GRADE_A, GRADE_B = 90.0, 75.0, 50.0
 
+# ---- 四档评价 ----
+# 为什么不用"首推/次选/备选"：那只是相对排序，三张都烂时第二名照样叫"次选"，
+# 玩家看不出"这张到底行不行"。改成绝对档位，每张卡自己承担一个结论。
+#
+# 判定只看"这个英雄自己的统计"：分数 = 这张强化在该英雄全部强化里的百分位，
+# 也就是"对他有多适配"。每个英雄最适配的那批不一样，所以不掺任何全英雄均值——
+# 全英雄强不强，跟这个英雄合不合手是两件事。
+VERDICT_INVINCIBLE = "选了无敌"
+VERDICT_GREAT = "极其适配"
+VERDICT_OK = "能选"
+VERDICT_BAD = "拉完了"
+
+# 无敌 = 该英雄全池前 5%（每轮三张里出现一次约 13%，够稀有才配得上金光）。
+# 但只给"有本英雄实测数据"的卡：没数据时分数是全英雄均值推的，
+# 那时候说"这就是他最适配的"属于硬编。
+INVINCIBLE_PCT = 95.0
+GREAT_PCT = 78.0
+OK_PCT = 30.0
+
+
 # op.gg 表现分大致落在 65~95，按经验区间归一化
 PERF_LOW, PERF_HIGH = 68.0, 92.0
 
@@ -42,6 +62,10 @@ class Recommendation:
     perf: float | None = None
     pop: float | None = None
     reasons: list[str] = field(default_factory=list)
+    # evidence 是"数据是怎么来的"（样本够不够、用了什么均值），只给 AI 和日志看。
+    # 界面上不显示：玩家要的是结论，不是统计口径。
+    evidence: list[str] = field(default_factory=list)
+    verdict: str = ""            # 四档评价，recommend() 里填
 
     @property
     def grade(self) -> str:
@@ -52,6 +76,11 @@ class Recommendation:
         if self.score >= GRADE_B:
             return "B"
         return "C"
+
+    @property
+    def invincible(self) -> bool:
+        """金光只在"选了无敌"时亮，所以做成属性方便各处判断。"""
+        return self.verdict == VERDICT_INVINCIBLE
 
 
 def load_stats(data_dir: Path | None = None) -> dict[str, dict]:
@@ -211,6 +240,24 @@ def _percentile(sorted_raw: list[float], value: float) -> float:
     return lo / len(sorted_raw) * 100
 
 
+def _verdict(pct: float, has_own_data: bool) -> str:
+    """把百分位压成一个结论词。
+
+    百分位本身就是"这张强化对这个英雄有多适配"——池子是这一个英雄的全部强化，
+    所以 95 分位 = 他最适配的那一小批。每个英雄的这批都不一样，这正是要的。
+
+    has_own_data=False 时封顶"极其适配"：没有本英雄样本时，分数是用全英雄均值
+    平移推出来的，方向大致对但没有实测支撑，不能拿来说"这就是他最适配的"。
+    """
+    if pct >= INVINCIBLE_PCT and has_own_data:
+        return VERDICT_INVINCIBLE
+    if pct >= GREAT_PCT:
+        return VERDICT_GREAT
+    if pct >= OK_PCT:
+        return VERDICT_OK
+    return VERDICT_BAD
+
+
 def recommend(
     offered: list[Augment],
     champ: Champion | None,
@@ -237,17 +284,20 @@ def recommend(
         pct = _percentile(sorted_raw, raw) if sorted_raw else 50.0
 
         reasons = list(notes)
+        evidence: list[str] = []
         if row:
             perf = row.get("perf")
             if isinstance(perf, (int, float)):
-                reasons.append(f"本英雄表现分 {perf:.0f}")
+                evidence.append(f"本英雄表现分 {perf:.0f}")
             pop = row.get("pop")
             if isinstance(pop, (int, float)) and pop >= 2.0:
-                reasons.append(f"热门选择（选取率 {pop:.1f}%）")
+                evidence.append(f"选取率 {pop:.1f}%")
         elif g:
-            reasons.append(f"本英雄样本不足，全英雄均值 {g.get('perf', 0):.0f}")
+            # "样本不足"太容易读成"程序坏了"。真实含义是：这英雄玩这张的人太少，
+            # op.gg 够不到收录门槛（tier 5 / 选取率 0 是它的占位），所以退回全英雄均值。
+            evidence.append(f"这英雄少有人拿它，按全英雄均值 {g.get('perf', 0):.0f} 估")
         elif champ is not None:
-            reasons.append(f"缺 {champ.cn} 的实测数据，按{aug.rarity_cn}档估算")
+            evidence.append(f"全服都没有它的数据，按{aug.rarity_cn}档估")
 
         if fit >= 0.6 and champ is not None:
             reasons.append(f"契合{champ.cn}的{aug.tag_cn}需求")
@@ -262,6 +312,8 @@ def recommend(
                 perf=row.get("perf") if row else None,
                 pop=row.get("pop") if row else None,
                 reasons=reasons,
+                evidence=evidence,
+                verdict=_verdict(pct, row is not None),
             )
         )
 
@@ -287,12 +339,11 @@ def format_panel_lines(recs: list[Recommendation], ai: dict[str, str] | None = N
     """
     ai = ai or {}
     out: list[dict] = []
-    for i, r in enumerate(recs, 1):
-        hot = r.grade in ("S", "A")
+    for r in recs:
         out.append(
             {
-                "text": f"{i}  {r.aug.name}　{r.score:.0f} · {r.grade}",
-                "tone": "hot" if hot else "rec",
+                "text": f"{r.verdict}　{r.aug.name}　{r.score:.0f}分",
+                "tone": VERDICT_TONE.get(r.verdict, "rec"),
                 "size": 15,
                 "icon": r.aug.icon_path,
             }
@@ -303,3 +354,78 @@ def format_panel_lines(recs: list[Recommendation], ai: dict[str, str] | None = N
         if why:
             out.append({"text": "     " + why, "tone": "ai", "size": 12})
     return out
+
+
+RANK_CN = {1: "首推", 2: "次选", 3: "备选"}   # 已停用：保留只为老代码/老日志可读
+
+# 档位 -> 渲染层的语义色。金 = 无敌（还会额外加光晕），青 = 很合适，
+# 白 = 能用，暗灰 = 别拿。
+VERDICT_TONE = {
+    VERDICT_INVINCIBLE: "win",
+    VERDICT_GREAT: "great",
+    VERDICT_OK: "ok",
+    VERDICT_BAD: "bad",
+}
+
+# 没有 AI、也算不出契合/协同时的兜底第三行。必须是人话——
+# "本英雄样本不足"那种统计口径玩家看不懂，也没法据此做决定。
+# 带上流派标签，否则三块会显示完全相同的句子，看着像复制粘贴。
+VERDICT_FALLBACK = {
+    VERDICT_INVINCIBLE: "刷到就直接锁它",
+    VERDICT_GREAT: "这个{tag}正好补你的短板",
+    VERDICT_OK: "{tag}路线，能用但不是最优",
+    VERDICT_BAD: "{tag}路线，能不拿就不拿",
+}
+
+
+def format_tag_lines(rec: Recommendation, ai: str | None = None, width_hint: int = 0) -> list[dict]:
+    """贴在某一张卡上方的那几行。
+
+    空间只有一张卡那么宽（4K 上约 615px），所以只放三件事：
+      结论词 + 卡名、分数、一句最短的理由。
+    第一行不是"首推/次选"——三张牌都烂时"次选"照样是错的，改成绝对结论词
+    （选了无敌 / 极其适配 / 能选 / 拉完了），每张卡自己承担一个结论。
+    理由优先用 AI 那句话（人对人话更容易信），没有 AI 就用契合/协同，
+    再没有就用档位自带的兜底句，保证三块内容行数一致、看着整齐。
+    """
+    invincible = rec.invincible
+    out: list[dict] = [
+        {
+            "text": f"{rec.verdict}　{rec.aug.name}",
+            "tone": VERDICT_TONE.get(rec.verdict, "rec"),
+            "size": 16 if invincible else 15,
+        }
+    ]
+
+    bits = [f"{rec.score:.0f}分"]
+    if rec.perf is None:
+        bits.append("数据估")
+    out.append({"text": " · ".join(bits), "tone": "reason", "size": 12})
+
+    why = _brief_reason(rec, ai, width_hint)
+    out.append({"text": why, "tone": "ai" if ai else "faint", "size": 12})
+    return out
+
+
+def _brief_reason(rec: Recommendation, ai: str | None, width_hint: int) -> str:
+    """一句话理由，按可用宽度截断。宁可断在标点处，也别把句子截成半个词。"""
+    # 4K/615px 下 12 号字一行约 20 个汉字；按宽度换算，最少给 10 个字
+    cols = max(10, int(width_hint / 30)) if width_hint else 16
+    limit = cols * 2          # 允许折两行
+    text = (ai or "").strip()
+    if not text:
+        # 数据口径（样本够不够、用了哪个均值）不进界面，只给 AI 和日志看。
+        # 这里挑最像"人话"的那条：契合 > 协同，都没有就用档位兜底句。
+        pool = [r for r in rec.reasons if "契合" in r] or rec.reasons
+        if pool:
+            text = pool[0]
+        else:
+            tpl = VERDICT_FALLBACK.get(rec.verdict, "")
+            text = tpl.format(tag=rec.aug.tag_cn or "这条") if "{tag}" in tpl else tpl
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    for sep in ("，", "；", "。", "、", " "):
+        if sep in cut[limit // 2:]:
+            return cut[: cut.rfind(sep)]
+    return cut + "…"

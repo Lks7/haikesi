@@ -118,6 +118,7 @@ RED = color(238, 128, 120)
 BUTTONS = (
     ("scan", "识别", 54, "primary"),
     ("auto", "自动", 44, "toggle"),
+    ("tags", "卡上", 44, "toggle"),
     ("hide", "收起", 44, "normal"),
     ("smaller", "A-", 34, "normal"),
     ("bigger", "A+", 34, "normal"),
@@ -216,6 +217,12 @@ class ControlPanel:
 
         self._busy = False
         self._auto = bool(getattr(cfg, "auto_scan", True))
+        # 每个 toggle 按钮各自的开关状态，别再共用一个 _auto：
+        # 加了第二个开关（卡上提示）之后共用就会出现"开一个另一个也亮"
+        self._toggles = {
+            "auto": self._auto,
+            "tags": bool(getattr(cfg, "tags_on", True)),
+        }
         self._hover: str | None = None
         self._pressed: str | None = None
         self._drag: tuple[int, int] | None = None     # 抓鼠标时，光标相对窗口左上角的偏移
@@ -244,10 +251,15 @@ class ControlPanel:
         self._redraw()
 
     def set_auto(self, flag: bool) -> None:
+        self.set_toggle("auto", flag)
+
+    def set_toggle(self, action: str, flag: bool) -> None:
         flag = bool(flag)
-        if flag == self._auto:
+        if self._toggles.get(action) == flag:
             return
-        self._auto = flag
+        self._toggles[action] = flag
+        if action == "auto":
+            self._auto = flag
         self._redraw()
 
     def show(self) -> None:
@@ -350,8 +362,8 @@ class ControlPanel:
                 bgc = PRIMARY_DOWN if down else (PRIMARY_HOT if hot else PRIMARY)
                 fg = ACCENT
             elif kind == "toggle":
-                # 常亮 = 开着自动识别。这里不用开关样式，颜色一眼就够
-                if self._auto:
+                # 常亮 = 这个开关开着。不用开关样式，颜色一眼就够
+                if self._toggles.get(action):
                     bgc = PRIMARY_DOWN if down else (PRIMARY_HOT if hot else PRIMARY)
                     fg = ACCENT
                 else:

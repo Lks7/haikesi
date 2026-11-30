@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import ctypes
+import math
 import threading
 import time
 from ctypes import wintypes
@@ -67,6 +68,20 @@ class GdiplusStartupInput(ctypes.Structure):
     ]
 
 
+class BLENDFUNCTION(ctypes.Structure):
+    _fields_ = [
+        ("BlendOp", ctypes.c_ubyte),
+        ("BlendFlags", ctypes.c_ubyte),
+        ("SourceConstantAlpha", ctypes.c_ubyte),
+        ("AlphaFormat", ctypes.c_ubyte),
+    ]
+
+
+# UpdateLayeredWindow 用的常量
+AC_SRC_OVER, AC_SRC_ALPHA, ULW_ALPHA = 0, 1, 2
+DIB_RGB_COLORS = 0
+
+
 WM_PAINT = 0x000F
 WM_DESTROY = 0x0002
 WM_TIMER = 0x0113
@@ -78,6 +93,7 @@ WM_APP = 0x8000
 WM_REFRESH = WM_APP + 1
 WM_HIDE = WM_APP + 2
 WM_RESCALE = WM_APP + 3
+WM_GLOW = WM_APP + 4
 
 IDC_ARROW = 32512
 IDC_SIZEALL = 32646
@@ -177,6 +193,10 @@ gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
 gdi32.SetTextColor.argtypes = [wintypes.HDC, wintypes.COLORREF]
 gdi32.SetBkMode.argtypes = [wintypes.HDC, ctypes.c_int]
 user32.FillRect.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.HBRUSH]
+# 不声明 argtypes 的话，HBRUSH 这种指针宽度句柄会被当成 c_int 传，直接 OverflowError。
+# 这个坑在画顶色条（每次重画都 CreateSolidBrush/DeleteObject）时才暴露出来。
+gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+gdi32.DeleteObject.restype = wintypes.BOOL
 user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
 user32.SetCapture.argtypes = [wintypes.HWND]
@@ -191,6 +211,27 @@ user32.IsWindowVisible.argtypes = [wintypes.HWND]
 user32.IsWindowVisible.restype = wintypes.BOOL
 user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, WPARAM, LPARAM]
 user32.PostMessageW.restype = wintypes.BOOL
+user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, WPARAM, LPARAM]
+user32.SendMessageW.restype = LRESULT
+user32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_size_t]
+user32.KillTimer.restype = wintypes.BOOL
+
+# 逐像素 alpha 提交（外发光要靠它）：SetLayeredWindowAttributes 只能整窗一个透明度，
+# 那样画出来的"光晕"会是一圈不透明的实心方块，反而更难看。
+user32.UpdateLayeredWindow.argtypes = [
+    wintypes.HWND, wintypes.HDC, ctypes.POINTER(wintypes.POINT),
+    ctypes.POINTER(wintypes.SIZE), wintypes.HDC, ctypes.POINTER(wintypes.POINT),
+    wintypes.COLORREF, ctypes.POINTER(BLENDFUNCTION), wintypes.DWORD,
+]
+user32.UpdateLayeredWindow.restype = wintypes.BOOL
+gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+gdi32.CreateCompatibleDC.restype = wintypes.HDC
+gdi32.CreateDIBSection.argtypes = [
+    wintypes.HDC, ctypes.c_void_p, wintypes.UINT,
+    ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD,
+]
+gdi32.CreateDIBSection.restype = wintypes.HBITMAP
+gdi32.DeleteDC.argtypes = [wintypes.HDC]
 
 
 class _GdiPlus:
@@ -284,9 +325,13 @@ class Overlay:
         self.font_name = font_name
         # scale=None 走自动（按屏幕高度），命令行/演示里可以显式给一个值
         self.scale = max(0.8, min(3.2, float(scale) if scale else auto_scale()))
-        self.alpha = 240          # 不透明度，可在 start 之前改
+        self.alpha = 255          # 内容区不透明度。255 = 实心，低于 240 会透出游戏画面
         self.pin = False          # True = 鼠标穿透（不可拖动）；默认可拖
         self.pos: tuple[int, int] | None = None   # 用户拖到的位置；None = 顶部居中
+        # 由 show_at 记录的"贴附点"：(中心x, y, 是否按底边)。改字号后内容高度会变，
+        # 只靠 pos（内容左上角）会往下长、压到卡身上；有锚点就在 _apply_scale 里
+        # 按新高度重新贴回同一条底边。
+        self._anchor: tuple[int, int, bool] | None = None
         self.on_move = None       # 拖完回调 (x, y)，用来写进 config
         self._lines: list[dict] = []
         self._lock = threading.Lock()
@@ -298,6 +343,19 @@ class Overlay:
         self._fonts: dict[tuple[int, int], int] = {}
         self._font_lock = threading.Lock()
         self._pending_scale: float | None = None
+        # 贴卡上方那三块必须一样宽，否则参差不齐；定了盒宽就按盒宽折行。
+        self._box_w: int | None = None
+        # 顶部的色条颜色（None = 不画）。贴卡提示用它标四档结论。
+        self.accent: int | None = None
+        # 外发光：只有"选了无敌"那张会开。开了之后窗口四边各留 glow 边距，
+        # 光晕画在边距里、向外渐隐，所以必须走逐像素 alpha（见 _paint_layered）。
+        self.glow = False
+        self.glow_rgb = (255, 206, 96)
+        self._surf = None          # (尺寸, memdc, dib, bits, 旧位图)
+        self._frames: list[bytes] = []   # 呼吸用的若干帧，切换只做 memmove
+        self._phase = 0
+        self._layered_ok = True
+        self._breathing = False   # 呼吸定时器是否已开，避免重复 SetTimer
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     # ---------- 对外 ----------
@@ -325,14 +383,88 @@ class Overlay:
         with self._lock:
             self._lines = _norm(lines)
             self._hide_at = time.time() + seconds
+        self._anchor = None       # 大浮窗自己管位置，不该被贴卡锚点牵着走
         self._place()
+        self._show_now()
+        return True
+
+    def show_at(
+        self, lines, x: int, y: int, seconds: float = 25.0, anchor_bottom: bool = False
+    ) -> bool:
+        """按屏幕坐标显示：x 是左边缘；y 默认是上边缘，anchor_bottom=True 时当下边缘。
+
+        为什么需要"底边对齐"：三块提示的字数不一样高，如果都按上边缘对齐，
+        底下那排参差不齐地飘在卡上方；按底边贴住卡顶，看上去是齐的一条线。
+        """
+        if not self._hwnd:
+            return False
+        with self._lock:
+            self._lines = _norm(lines)
+            self._hide_at = time.time() + seconds
+        w, h = self.measure()
+        left = int(x)
+        # 记下贴附点：改字号后 _apply_scale 会按新的内容高度重新落位，
+        # 否则 pos（内容左上角）不动，内容变高就一路往下压到卡上。
+        self._anchor = (left + w // 2, int(y), bool(anchor_bottom))
+        self.pos = (left, int(y - h if anchor_bottom else y))
+        self._place()
+        self._show_now()
+        return True
+
+    def _show_now(self) -> None:
+        # 先画再显示：分层窗口内容没提交前是"无 layer"状态，
+        # 反过来做会闪一下空窗，贴在卡上方那三块尤其明显。
+        self._refresh()
         user32.ShowWindow(self._hwnd, SW_SHOWNOACTIVATE)
         user32.SetWindowPos(
             self._hwnd, HWND_TOPMOST, 0, 0, 0, 0,
             SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOMOVE,
         )
-        user32.InvalidateRect(self._hwnd, None, True)
-        return True
+
+    def _refresh(self) -> None:
+        """同步让窗口线程重画。Send 而不是 Post：要显示的内容必须已经画好。"""
+        if self._hwnd:
+            user32.SendMessageW(self._hwnd, WM_REFRESH, 0, 0)
+
+    def set_box_width(self, px: int | None) -> None:
+        """固定盒子宽度。None = 按文字自适应（原来的行为）。"""
+        self._box_w = int(px) if px else None
+
+    def set_glow(self, flag: bool) -> None:
+        """开/关外发光。会改变窗口尺寸，所以要在 show 之前调。"""
+        flag = bool(flag)
+        if flag == self.glow:
+            return
+        self.glow = flag
+        if self._hwnd:
+            user32.PostMessageW(self._hwnd, WM_GLOW, 0, 0)
+
+    def measure(self) -> tuple[int, int]:
+        """量一下当前内容要占多大。不显示，纯测量（贴卡定位要先知道自己的高）。"""
+        hdc = user32.GetDC(self._hwnd)
+        try:
+            return self._measure(hdc)
+        finally:
+            user32.ReleaseDC(self._hwnd, hdc)
+
+    def measure_lines(self, lines, box_w: int | None = None) -> tuple[int, int]:
+        """量"如果要显示这些行"需要多大，量完恢复原内容。
+
+        贴卡的三块要按底边贴在卡顶上方，就必须在显示前先知道各自的高度。
+        """
+        with self._lock:
+            keep_lines, keep_w = self._lines, self._box_w
+            self._lines = _norm(lines)
+            self._box_w = int(box_w) if box_w else keep_w
+        try:
+            return self.measure()
+        finally:
+            with self._lock:
+                self._lines, self._box_w = keep_lines, keep_w
+
+    def px(self, design_value: float) -> int:
+        """设计值（1080p 基准）→ 实际像素。给外层算间距用。"""
+        return self._s(design_value)
 
     def hide(self) -> None:
         if self._hwnd:
@@ -399,12 +531,25 @@ class Overlay:
                 gdi32.DeleteObject(hf)
             except Exception:  # noqa: BLE001
                 pass
-        if self._hwnd and self.visible:
+        if self._hwnd:
+            # 先按锚点把位置换算到新尺寸，再让 _place 夹进屏幕。
+            # 只改 y 是不够的：盒宽固定时宽度基本不变，但字大了内边距也跟着变。
+            if self._anchor:
+                cx, ay, bottom = self._anchor
+                cw, ch = self._measure_win()
+                self.pos = (int(cx - cw / 2), int(ay - ch) if bottom else int(ay))
             self._place()
-            user32.InvalidateRect(self._hwnd, None, True)
+            if self.visible:
+                self._render()
 
     def _text_x(self, line: dict) -> int:
         return self._s(PAD_X) + (self._s(ICON) + self._s(ICON_GAP) if line["icon"] else 0)
+
+    def _wrap(self) -> int:
+        """折行宽度。定了盒宽就按"盒宽 - 左右内边距"折，否则用默认值。"""
+        if self._box_w:
+            return max(self._s(70), self._box_w - self._s(PAD_X) * 2)
+        return self._s(WRAP)
 
     def _measure(self, hdc) -> tuple[int, int]:
         with self._lock:
@@ -414,33 +559,37 @@ class Overlay:
         for line in lines:
             gdi32.SelectObject(hdc, self._line_font(line))
             tx = self._text_x(line)
-            rc = wintypes.RECT(tx, 0, tx + self._s(WRAP), 0)
+            rc = wintypes.RECT(tx, 0, tx + self._wrap(), 0)
             user32.DrawTextW(hdc, line["text"], -1, ctypes.byref(rc), DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT)
             text_w = rc.right - rc.left
             if line["icon"]:
                 text_w += self._s(ICON) + self._s(ICON_GAP)   # 图标占的宽度也要算进去，否则文字会被挤到换行
             width = max(width, text_w)
             height += max(rc.bottom - rc.top, self._s(ICON) if line["icon"] else 0) + self._s(LINE_GAP)
-        return width + self._s(PAD_X) * 2, height + self._s(PAD_Y)
+        # 定了盒宽就无视内容宽度：三块贴卡的提示得一样宽才好看
+        return (self._box_w or width + self._s(PAD_X) * 2), height + self._s(PAD_Y)
 
     def _place(self) -> None:
-        """定位 + 定尺寸。用户拖过就守住他的位置，没拖过才居中。"""
+        """定位 + 定尺寸。
+
+        self.pos 记的是**内容**左上角，不是窗口左上角：开着光晕时窗口比内容大一圈，
+        如果按窗口坐标存，换个档位（无敌 <-> 其他）整块会跳 13px。
+        """
         if not self._hwnd:
             return
-        hdc = user32.GetDC(self._hwnd)
-        try:
-            w, h = self._measure(hdc)
-        finally:
-            user32.ReleaseDC(self._hwnd, hdc)
+        cw, ch = self._measure_win()
+        g = self._glow_px()
+        w, h = cw + 2 * g, ch + 2 * g
         screen_w = user32.GetSystemMetrics(0)
         screen_h = user32.GetSystemMetrics(1)
         if self.pos is None:
-            x = max(0, (screen_w - w) // 2)
-            y = int(screen_h * 0.08)
+            x = (screen_w - cw) // 2 - g
+            y = int(screen_h * 0.08) - g
         else:
-            # 内容变长/变短都可能把窗口顶出屏幕外，夹一下
-            x = max(0, min(self.pos[0], max(0, screen_w - w)))
-            y = max(0, min(self.pos[1], max(0, screen_h - h)))
+            x, y = self.pos[0] - g, self.pos[1] - g
+        # 内容至少留一点在屏内；光晕溢出屏幕无所谓
+        x = max(-g, min(x, max(-g, screen_w - cw - g)))
+        y = max(-g, min(y, max(-g, screen_h - ch - g)))
         user32.SetWindowPos(self._hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE)
 
     def _paint(self, hwnd) -> None:
@@ -453,24 +602,38 @@ class Overlay:
         finally:
             user32.EndPaint(hwnd, ctypes.byref(ps))
 
-    def _draw(self, hdc, width: int, height: int) -> None:
-        """把当前内容画到任意 HDC。离屏渲染与屏幕上绘制走同一段代码。"""
-        rc = wintypes.RECT(0, 0, width, height)
+    def _draw(self, hdc, width: int, height: int, ox: int = 0, oy: int = 0) -> None:
+        """把当前内容画到任意 HDC。离屏渲染与屏幕上绘制走同一段代码。
+
+        ox/oy 是内容矩形的左上角。开着光晕时窗口比内容大一圈，内容要整体内缩，
+        所以这里不能写死从 (0,0) 开始。
+        """
+        rc = wintypes.RECT(ox, oy, ox + width, oy + height)
         user32.FillRect(hdc, ctypes.byref(rc), self._brush)
+        if self.accent is not None:
+            # 顶部一条细色条。三块并排时，这是最快分出档位的办法，
+            # 比让整块换个底色省事，也不会在游戏画面上晃眼。
+            strip = wintypes.RECT(ox, oy, ox + width, oy + max(2, self._s(3)))
+            brush = gdi32.CreateSolidBrush(self.accent)
+            user32.FillRect(hdc, ctypes.byref(strip), brush)
+            try:
+                gdi32.DeleteObject(brush)
+            except Exception:  # noqa: BLE001
+                pass
         with self._lock:
             lines = list(self._lines)
 
         # 先贴图（GDI+ 与 GDI 混用时，先画完图形再设文字状态更稳）
-        y = self._s(PAD_Y)
+        y = oy + self._s(PAD_Y)
         rows: list[tuple[int, dict]] = []
         for line in lines:
             gdi32.SelectObject(hdc, self._line_font(line))
-            box = wintypes.RECT(self._text_x(line), y, width - self._s(PAD_X), 0)
+            box = wintypes.RECT(ox + self._text_x(line), y, ox + width - self._s(PAD_X), 0)
             user32.DrawTextW(hdc, line["text"], -1, ctypes.byref(box), DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT)
             text_h = box.bottom - box.top
             icon = self._s(ICON)
             if line["icon"]:
-                self._gp.draw(hdc, line["icon"], self._s(PAD_X), y + max(0, (text_h - icon) // 2), icon)
+                self._gp.draw(hdc, line["icon"], ox + self._s(PAD_X), y + max(0, (text_h - icon) // 2), icon)
             rows.append((y, line))
             y = y + max(text_h, icon if line["icon"] else 0) + self._s(LINE_GAP)
 
@@ -479,61 +642,214 @@ class Overlay:
         for y, line in rows:
             gdi32.SelectObject(hdc, self._line_font(line))
             gdi32.SetTextColor(hdc, line["color"])
-            box = wintypes.RECT(self._text_x(line), y, width - self._s(PAD_X), height)
+            box = wintypes.RECT(ox + self._text_x(line), y, ox + width - self._s(PAD_X), oy + height)
             user32.DrawTextW(hdc, line["text"], -1, ctypes.byref(box), DT_LEFT | DT_WORDBREAK | DT_NOPREFIX)
 
-    def render_png(self, path: Path, extra_width: int = 0) -> tuple[int, int] | None:
-        """离屏渲染成 PNG，用于不进游戏就看效果。返回 (宽, 高)。"""
-        from .capture import BITMAPINFO, BITMAPINFOHEADER, save_bgra_png
+    # ---------- 逐像素 alpha + 外发光 ----------
+    def _glow_px(self) -> int:
+        """光晕在窗口四边各占多少像素。窗口因此比内容大一圈。"""
+        return max(8, self._s(16)) if self.glow else 0
 
-        # 位图相关调用在这里才声明签名：句柄在 64 位下是指针宽度，
-        # 不声明 argtypes 会被 ctypes 当成 c_int 传，直接 OverflowError。
-        gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
-        gdi32.CreateCompatibleDC.restype = wintypes.HDC
-        gdi32.CreateCompatibleBitmap.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
-        gdi32.CreateCompatibleBitmap.restype = wintypes.HBITMAP
-        gdi32.GetDIBits.argtypes = [
-            wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT,
-            ctypes.c_void_p, ctypes.POINTER(BITMAPINFO), wintypes.UINT,
-        ]
-        gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
-        gdi32.DeleteDC.argtypes = [wintypes.HDC]
-        user32.GetDC.restype = wintypes.HDC
-        user32.GetDC.argtypes = [wintypes.HWND]
-        user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+    def _destroy_surface(self) -> None:
+        if not self._surf:
+            return
+        _, memdc, dib, _, old = self._surf
+        try:
+            if old:
+                gdi32.SelectObject(memdc, old)
+            gdi32.DeleteObject(dib)
+            gdi32.DeleteDC(memdc)
+        except Exception:  # noqa: BLE001
+            pass
+        self._surf = None
+
+    def _ensure_surface(self, w: int, h: int):
+        """建一块带 alpha 通道的 DIB。尺寸没变就复用，呼吸时只换像素。
+
+        为什么要 DIB 而不是 CreateCompatibleBitmap：后者没有 alpha 通道，
+        GetDIBits 出来全是 0，交给 UpdateLayeredWindow 就是整窗不可见。
+        """
+        if self._surf and self._surf[0] == (w, h):
+            return self._surf
+        self._destroy_surface()
+        from .capture import BITMAPINFO, BITMAPINFOHEADER
+
+        bmi = BITMAPINFO()
+        bmi.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        bmi.bmiHeader.biWidth = w
+        bmi.bmiHeader.biHeight = -h      # 负数 = 自上而下，和像素循环方向一致
+        bmi.bmiHeader.biPlanes = 1
+        bmi.bmiHeader.biBitCount = 32
+        bmi.bmiHeader.biCompression = 0
+        screen = user32.GetDC(None)
+        try:
+            memdc = gdi32.CreateCompatibleDC(screen)
+            bits = ctypes.c_void_p()
+            dib = gdi32.CreateDIBSection(
+                screen, ctypes.byref(bmi), DIB_RGB_COLORS, ctypes.byref(bits), None, 0
+            )
+        finally:
+            user32.ReleaseDC(None, screen)
+        if not memdc or not dib or not bits.value:
+            return None
+        old = gdi32.SelectObject(memdc, dib)
+        self._surf = ((w, h), memdc, dib, bits, old)
+        return self._surf
+
+    def _glow_frames(self, base: bytearray, w: int, h: int, g: int) -> list[bytes]:
+        """预生成几档亮度的整帧，呼吸时只做一次 memmove。
+
+        为什么预生成：光晕环在 4K 上有五万多个像素，每 150ms 重算一遍纯烧 CPU。
+        只有内容变化才会重建（一轮对局也就几次）。
+
+        像素要预乘 alpha：UpdateLayeredWindow 用 AC_SRC_ALPHA 时要求
+        RGB 已经乘过 alpha，否则光晕会发白、边缘发脏。
+        """
+        if g <= 0:
+            return [bytes(base)]
+        r, gg, b = self.glow_rgb
+        rad = g + 1
+        # 先把"距离 -> 衰减系数"算成表，像素循环里只查表，不再调 hypot。
+        # 最内 2px 保持满亮：否则光晕从边缘就开始掉，看着是一圈毛边而不是
+        # "边框在发光"。再往外按平方衰减，过渡才够柔。
+        inner = max(2, g // 8)
+        fall = [[0.0] * rad for _ in range(rad)]
+        for dy in range(rad):
+            for dx in range(rad):
+                d = math.hypot(dx, dy)
+                if d <= inner:
+                    fall[dy][dx] = 1.0
+                elif d <= g:
+                    fall[dy][dx] = (1.0 - (d - inner) / (g + 1 - inner)) ** 2.2
+
+        frames: list[bytes] = []
+        steps = 6
+        x0, y0, x1, y1 = g, g, w - g, h - g
+        for s in range(steps):
+            k = 0.55 + 0.45 * (0.5 + 0.5 * math.sin(2 * math.pi * s / steps))
+            buf = bytearray(base)
+            peak = 225 * k * (max(0, min(255, int(self.alpha))) / 255.0)
+            for y in range(h):
+                if y0 <= y < y1:
+                    dy = 0
+                    spans = ((0, x0), (x1, w))       # 中间整行是内容，只处理两侧
+                else:
+                    dy = y0 - y if y < y0 else y - y1 + 1
+                    spans = ((0, w),)
+                for xs, xe in spans:
+                    for x in range(xs, xe):
+                        if x < x0:
+                            dx = x0 - x
+                        elif x >= x1:
+                            dx = x - x1 + 1
+                        else:
+                            dx = 0
+                        f = fall[dy][dx]
+                        if f <= 0:
+                            continue
+                        a = int(peak * f)
+                        if a <= 0:
+                            continue
+                        i = (y * w + x) * 4
+                        buf[i] = b * a // 255
+                        buf[i + 1] = gg * a // 255
+                        buf[i + 2] = r * a // 255
+                        buf[i + 3] = a
+            frames.append(bytes(buf))
+        return frames
+
+    def _submit(self, data: bytes, w: int, h: int) -> bool:
+        surf = self._surf
+        if not surf or not self._hwnd:
+            return False
+        ctypes.memmove(surf[3], data, min(len(data), w * h * 4))
+        # SourceConstantAlpha 恒为 255：逐像素 alpha 已经在帧里算好了。
+        # 如果这里再乘一遍 self.alpha，光晕内圈会被压暗、整块还会透出 6% 的游戏画面
+        # （在黑底上能看见桌面图标的轮廓，很像"窗口漏了"）。
+        blend = BLENDFUNCTION(AC_SRC_OVER, 0, 255, AC_SRC_ALPHA)
+        size = wintypes.SIZE(w, h)
+        src = wintypes.POINT(0, 0)
+        return bool(
+            user32.UpdateLayeredWindow(
+                self._hwnd, None, None, ctypes.byref(size), surf[1],
+                ctypes.byref(src), 0, ctypes.byref(blend), ULW_ALPHA,
+            )
+        )
+
+    def _render(self) -> None:
+        """画内容 + 生成光晕帧 + 提交。只在窗口线程里跑。"""
+        if not self._hwnd:
+            return
+        cw, ch = self._measure_win()
+        g = self._glow_px()
+        w, h = cw + 2 * g, ch + 2 * g
+        surf = self._ensure_surface(w, h)
+        if not surf:
+            return
+        ctypes.memset(surf[3], 0, w * h * 4)
+        self._draw(surf[1], cw, ch, g, g)
+        raw = (ctypes.c_ubyte * (w * h * 4)).from_address(surf[3].value)
+        base = bytearray(raw)
+        # GDI 画到 32bpp DIB 会把 alpha 留在 0（它当不透明位图看），
+        # 这里统一按 self.alpha 填上：255 就是实心，低于它才透出游戏画面。
+        # 光晕区随后由 _glow_frames 覆盖成自己的渐隐值。
+        base[3::4] = bytes([max(0, min(255, int(self.alpha)))]) * (w * h)
+        self._frames = self._glow_frames(base, w, h, g) if g else [bytes(base)]
+        self._phase = 0
+        # 定时器在这里兜底校对：set_glow 可能在窗口还没建好时就被调用
+        # （比如贴卡块先配好参数再 start），那时 PostMessage 没地方可投。
+        self._sync_breath()
+        if not self._submit(self._frames[0], w, h) and self._layered_ok:
+            # 极少数环境（某些远程桌面驱动）不允许 UpdateLayeredWindow，
+            # 退回整窗 alpha：没有光晕，但浮窗至少还看得见。
+            self._layered_ok = False
+            user32.SetLayeredWindowAttributes(
+                self._hwnd, 0, max(60, min(255, int(self.alpha))), 0x00000002
+            )
+            user32.InvalidateRect(self._hwnd, None, True)
+
+    def _sync_breath(self) -> None:
+        """开/关呼吸定时器，按当前 glow 与帧数自动判断。只在窗口线程调用。"""
+        want = bool(self.glow and len(self._frames) > 1)
+        if want and not self._breathing:
+            user32.SetTimer(self._hwnd, 2, 150, None)
+            self._breathing = True
+        elif not want and self._breathing:
+            user32.KillTimer(self._hwnd, 2)
+            self._breathing = False
+
+    def _measure_win(self) -> tuple[int, int]:
+        hdc = user32.GetDC(self._hwnd)
+        try:
+            return self._measure(hdc)
+        finally:
+            user32.ReleaseDC(self._hwnd, hdc)
+
+    def render_png(self, path: Path, extra_width: int = 0) -> tuple[int, int] | None:
+        """离屏渲染成带 alpha 的 PNG，用于不进游戏就看效果。返回 (宽, 高)。
+
+        和屏幕上的做法完全一致：同一块 DIB、同一套光晕帧。所以图里看到什么，
+        屏幕上就是什么——浮窗带 WDA_EXCLUDEFROMCAPTURE，截屏是拍不到它的。
+        """
+        from .capture import save_bgra_png
 
         if not self._hwnd:
             return None
-        hdc_win = user32.GetDC(self._hwnd)
-        try:
-            w, h = self._measure(hdc_win)
-        finally:
-            user32.ReleaseDC(self._hwnd, hdc_win)
-        w += extra_width
-        hdc_screen = user32.GetDC(None)
-        dc = gdi32.CreateCompatibleDC(hdc_screen)
-        bmp = gdi32.CreateCompatibleBitmap(hdc_screen, w, h)
-        old = gdi32.SelectObject(dc, bmp)
-        try:
-            self._draw(dc, w, h)
-            bmi = BITMAPINFO()
-            bmi.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
-            bmi.bmiHeader.biWidth = w
-            bmi.bmiHeader.biHeight = -h
-            bmi.bmiHeader.biPlanes = 1
-            bmi.bmiHeader.biBitCount = 32
-            bmi.bmiHeader.biCompression = 0
-            buf = ctypes.create_string_buffer(w * h * 4)
-            if gdi32.GetDIBits(dc, bmp, 0, h, buf, ctypes.byref(bmi), 0) == 0:
-                return None
-            path.parent.mkdir(parents=True, exist_ok=True)
-            save_bgra_png(str(path), buf.raw, w, h)
-            return w, h
-        finally:
-            gdi32.SelectObject(dc, old)
-            gdi32.DeleteObject(bmp)
-            gdi32.DeleteDC(dc)
-            user32.ReleaseDC(None, hdc_screen)
+        cw, ch = self._measure_win()
+        g = self._glow_px()
+        w, h = cw + 2 * g + extra_width, ch + 2 * g
+        surf = self._ensure_surface(w, h)
+        if not surf:
+            return None
+        ctypes.memset(surf[3], 0, w * h * 4)
+        self._draw(surf[1], cw, ch, g, g)
+        raw = (ctypes.c_ubyte * (w * h * 4)).from_address(surf[3].value)
+        base = bytearray(raw)
+        base[3::4] = b"\xff" * (w * h)
+        frames = self._glow_frames(base, w, h, g) if g else [bytes(base)]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        save_bgra_png(str(path), frames[0], w, h)
+        return w, h
 
     def _cursor(self) -> tuple[int, int]:
         """当前光标屏幕坐标。单列出来是为了测试时能注入固定值——
@@ -544,7 +860,22 @@ class Overlay:
 
     def _wndproc(self, hwnd, msg, wparam, lparam):
         if msg == WM_PAINT:
+            if self._layered_ok:
+                # 内容由 UpdateLayeredWindow 提交，这里只要把更新区域清掉，
+                # 不然窗口会一直被判定为"脏"而反复来画。
+                ps = PAINTSTRUCT()
+                user32.BeginPaint(hwnd, ctypes.byref(ps))
+                user32.EndPaint(hwnd, ctypes.byref(ps))
+                return 0
             self._paint(hwnd)
+            return 0
+        if msg == WM_REFRESH:
+            self._render()
+            return 0
+        if msg == WM_GLOW:
+            # 只切呼吸定时器；尺寸与重画交给调用方随后的 show_at，
+            # 免得一次显示走两遍渲染（每遍都要重算光晕帧）。
+            self._sync_breath()
             return 0
         # 拖动：分层窗口只要不带 WS_EX_TRANSPARENT 就能收到鼠标消息，
         # 按住左键挪动整块浮窗，松手写回位置。
@@ -567,10 +898,12 @@ class Overlay:
             user32.ReleaseCapture()
             rc = wintypes.RECT()
             user32.GetWindowRect(hwnd, ctypes.byref(rc))
-            self.pos = (rc.left, rc.top)
+            g = self._glow_px()
+            # pos 存内容坐标，窗口坐标要往回加光晕边距
+            self.pos = (rc.left + g, rc.top + g)
             if self.on_move:
                 try:
-                    self.on_move(rc.left, rc.top)
+                    self.on_move(rc.left + g, rc.top + g)
                 except Exception:  # noqa: BLE001
                     pass
             return 0
@@ -582,6 +915,12 @@ class Overlay:
             if self._hide_at and time.time() > self._hide_at:
                 user32.ShowWindow(hwnd, 0)
                 self._hide_at = 0.0
+                return 0
+            # id 2 是呼吸：只换一帧像素 + 一次提交，几十微秒
+            if wparam == 2 and self.glow and len(self._frames) > 1 and self._surf:
+                if self.visible:
+                    self._phase = (self._phase + 1) % len(self._frames)
+                    self._submit(self._frames[self._phase], *self._surf[0])
             return 0
         if msg == WM_HIDE:
             user32.ShowWindow(hwnd, 0)
@@ -617,7 +956,8 @@ class Overlay:
             self._ready.set()
             return
 
-        user32.SetLayeredWindowAttributes(self._hwnd, 0, max(60, min(255, int(self.alpha))), 0x00000002)  # LWA_ALPHA
+        # 不要在这里 SetLayeredWindowAttributes：它和 UpdateLayeredWindow 是互斥的，
+        # 设了之后逐像素 alpha 会失效，光晕就成了一块硬边方块。
         try:
             user32.SetWindowDisplayAffinity(self._hwnd, 0x00000011)  # 截图排除
         except Exception:  # noqa: BLE001
@@ -638,9 +978,11 @@ def color(r: int, g: int, b: int) -> int:
 
 
 GOLD = color(255, 215, 110)
+GOLD_HOT = color(255, 233, 158)  # "选了无敌"：比 GOLD 更亮，配上光晕才够抓眼
 TEAL = color(159, 225, 203)
 WHITE = color(232, 232, 236)
 GREY = color(160, 160, 170)
 DIM = color(120, 120, 132)
 RED = color(240, 130, 120)
+ASH = color(176, 124, 118)   # "拉完了"：暗暖灰，明显弱化但不刺眼
 BLUE = color(138, 195, 255)   # AI 解释行：和金色标题、青色高分区分开

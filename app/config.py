@@ -120,7 +120,7 @@ class Config:
     hotkey_setup: str = "F8"       # 打开设置
     hotkey_calibrate: str = "F9"   # 存一张标定用的截图
     show_seconds: float = 25.0     # 浮窗自动收起
-    alpha: int = 240               # 浮窗不透明度 60~255
+    alpha: int = 255               # 浮窗不透明度 60~255；255 = 实心，调低会透出游戏画面
     frames: int = 3                # 连拍帧数（投票用）
     panel_x: int = -1              # 常驻控制条位置；-1 = 顶部居中
     panel_y: int = -1
@@ -130,6 +130,7 @@ class Config:
     auto_scan: bool = True         # 自动识别：卡一刷出来就自己弹，不用按/点
     auto_interval: float = 2.0     # 自动识别的间隔（秒）
     font_scale: float = 0.0        # 浮窗字号倍数；0 = 按屏幕高度自动（1080p→1.0，4K→2.0）
+    tags_on: bool = True           # 把推荐拆成三块贴在三张卡上方
     # ---- AI 解释（可选；api_key 为空就整块不启用）----
     ai_base_url: str = "https://api.deepseek.com/v1"
     ai_model: str = "deepseek-chat"
@@ -191,6 +192,10 @@ def load(path: Path | None = None) -> Config:
                     setattr(cfg, k, type(getattr(cfg, k))(v))
                 except Exception:  # noqa: BLE001
                     pass
+        # 旧版默认 alpha=240，会让浮窗透出 6% 的游戏画面（在黑底上能看见桌面图标
+        # 轮廓，很像窗口漏了）。240 是没人会主动设的值，直接当成新默认 255。
+        if int(raw.get("alpha") or 0) == 240:
+            cfg.alpha = 255
     return cfg
 
 
