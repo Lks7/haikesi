@@ -1,4 +1,4 @@
-# 海克斯大乱斗助手（v0.6 可直接玩）
+# 海克斯大乱斗助手（v0.9 可直接玩）
 
 进对局后**什么都不用按**：卡一刷出来，浮窗自己弹出来告诉你拿哪张强化 + 这个英雄的出门/鞋/核心装。
 
@@ -30,6 +30,18 @@
 .venv/Scripts/python.exe tools/demo.py      # -> demo/preview.html
 ```
 
+## 这版改了什么（v0.8 → v0.9）
+
+- **战报判"胡"改看分差**：以前按池内百分位，286 张里只有 94 张有本英雄样本，其余按稀有度垫底，
+  于是"有数据"的卡轻松进前 10%——普通好卡被说成胡。现在只看**比本英雄平均表现高多少分**，
+  +11 才算断层；对面改看整局总账，不再出现两人并列 99.7 分时靠列表顺序选人。
+- **升级不再丢样本**：打包时把 `matches.jsonl` / `local_stats.json` 一起接到新包，
+  以前每次换 exe 本机样本都会清零。
+- **只认出两张 / 重随后慢**：第三张常见是动画期的空框，改成 0.5 秒后重扫、最多 4 次；
+  显示后的冷却 6 秒 → 2 秒。
+- **能正常退出了**：控制条最右红色【退出】，3 秒内连点两下确认，不再是一个认不出的灰 ×。
+- **调字号不再压住卡面**：贴卡块改按底边锚点重排，放大字号后仍贴在卡上沿。
+
 ## 现在什么能用
 
 | 模块 | 状态 |
@@ -38,7 +50,7 @@
 | 卡名 → 强化条目匹配 | ✅ 离线评测：**作答准确率 99.6%**（1084 次自信作答，错 4 次） |
 | 强化目录（286 条 / 中文名 / 稀有度 / 官方标签） | ✅ 官方 LCU 数据，含海克斯大乱斗专属池 |
 | 每英雄强度统计 | ✅ 来自 op.gg，按英雄给表现分与选取率 |
-| 打分排序 + 理由 | ✅ 三段式 + 池内百分位 |
+| 打分排序 + 理由 | ✅ 三段式 + 池内百分位；战报判"胡"另按分差 |
 | **AI 解释「为什么选这个」** | ✅ OpenAI 兼容，异步 + 缓存 + 失败静默降级 |
 | 浮窗（纯 Win32 + GDI+ 图标） | ✅ 已验证渲染，可拖动 + 记住位置 + 截图不可见 + 不抢焦点 |
 | 出装推荐（op.gg 每英雄主路线） | ✅ 出门 / 鞋 / 核心三件 + 备选，带图标 |
@@ -51,20 +63,22 @@
 | **打包 exe** | ✅ onedir，双击即用，数据外置可改 |
 | 已拿强化的协同 | ❌ 2999 读不到，当前按"空"计算 |
 
-## 数据从哪来（两层，职责不同）
+## 数据从哪来（四条线，可靠性不一样）
 
-```
-目录层  官方 LCU 资源（免费、无 key、权威）
-        cherry-augments.json   286 条：id / 中文名 / 稀有度 / 官方流派标签 / 图标
-        augment-lists.json     模式池：KIWI + KIWI_JADE = 海克斯大乱斗实际启用的强化
-统计层  op.gg（每英雄）
-        /api/contents/stats/champions/{id}/aram-augments
-        -> performance 表现分 / popular 选取率 / tier 全局梯队
-出装层  op.gg 网页（没有 JSON 接口，只能解析 HTML 表格）
-        /zh-cn/lol/modes/aram-mayhem/{champion}/build
-        -> 出门装 / 鞋子 / 核心装备 三张表，每张 2~3 条路线
-        item 中文名与图标另从 Data Dragon 取（863 件）
-```
+| 用在哪 | 存在哪 | 来源 | 怎么更新 |
+|---|---|---|---|
+| 强化目录：中文名 / 稀有度 / 官方标签 / 图标 / 所属池（286 条） | `data/augments.json` | CommunityDragon `cherry-augments.json`（zh_cn） | `tools/fetch_data.py`，秒级 |
+| 每英雄 × 每强化的表现分 / 选取率 / 梯队（173 英雄、21957 条） | `data/augment_stats.json` | op.gg `lol-api-champion.op.gg/api/contents/stats/champions/{id}/aram-augments` | `tools/fetch_stats.py`，约 7 分钟 |
+| 英雄表、装备基础表（863 件） | `data/champions.json` / `data/items.json` | Data Dragon 16.23.1 | `fetch_data.py` / `fetch_icons.py` |
+| 出装推荐：出门 / 鞋 / 核心三件 | `data/builds.json` | op.gg 网页 `zh-cn/lol/modes/aram-mayhem/{英雄}/build`（无 JSON，只能解析 HTML） | `tools/fetch_builds.py`，约 12 分钟 |
+| **这一局十个人拿了哪 6 张强化、装备、KDA、胜负** | `data/matches.jsonl` | **本机客户端战绩** `/lol-match-history/v1/...`（`queueId=2400`、`gameMode=KIWI`，字段 `playerAugment1~6`） | 每局结束自动写，启动时补最近 20 局 |
+| 本机样本：这个英雄几局几胜 | `data/local_stats.json` | 由上面这些对局自己累计 | 随战报写 |
+
+**两条线别混**：卡片分数、"这张强化有多强"用的是 op.gg 的**聚合统计**；
+"这局谁拿了什么"只用你自己客户端的**官方战绩**，不经过任何第三方站点。
+国服不在 op.gg 覆盖范围里（客户端 `/riotclient/region-locale` 返回 `TENCENT`，
+op.gg 的国服召唤师页实测 404），所以"直接上 op.gg 查这局"这条路走不通——详见
+[为什么不直接查 op.gg](#为什么不直接查-opgg)。
 
 **关键坑**：op.gg 用的是 `cherry-augments` 里的 id（如 2077 = 贪欲束缚），
 和 CommunityDragon `arena/zh_cn.json` 那套小整数 id（1~405）**完全不是同一个命名空间**，
@@ -376,7 +390,7 @@ cd aram-mayhem-helper
 
 ## 自动识别，以及 4K 屏为什么"什么都没识别到"
 
-自动模式每 `auto_interval`（默认 2 秒）抓一帧、识别、出结论；认出三张才弹，用强化 id 的集合做指纹去重，同一组只弹一次，弹完歇 6 秒不重复 OCR。
+自动模式每 `auto_interval`（默认 2 秒）抓一帧、识别、出结论；认出三张才弹，用强化 id 的集合做指纹去重，同一组只弹一次，弹完歇 2 秒不重复 OCR。
 
 真正的坑不在自动模式，在 OCR 的**喂图尺寸**：
 
@@ -406,9 +420,7 @@ app/
   hotkeys.py     全局热键（可运行时改键）
   settings_win.py 设置窗（纯 Win32 控件 + 低级键盘钩子）
   game.py        2999 只读接口（自己 + 十人快照 + 胜负事件）
-  lcu.py         客户端接口：lockfile 认证、结算数据（唯一有强化/全场装备的地方）
-  local.py       本机样本：一局一条，样本够才参与打分
-  lcu.py         客户端接口：锁文件/日志取凭据、结算块、战绩列表与详情
+  lcu.py         客户端接口：从 Ux 日志取凭据、结算块、战绩列表与详情
   history.py     战绩 → 对局记录：摊平解析、按 game_id 去重、回补样本
   postgame.py    局末评价：解析结算/战绩 → 战报四段 → 落盘
   local.py       本机「英雄 × 强化」样本计数与收缩混合
