@@ -46,8 +46,10 @@ GREAT_PCT = 78.0
 OK_PCT = 30.0
 
 
-# op.gg 表现分大致落在 65~95，按经验区间归一化
-PERF_LOW, PERF_HIGH = 68.0, 92.0
+# op.gg 表现分实际落在 66~97 之间（龙王身上最高 96.9、最低 66 左右）。
+# 原来上限定在 92，等于把 92~97 这一整段"顶级区间"压成同一个 1.0——
+# 叠角龙 96.9 和侵蚀 96.56 算出来一样高，谁排前面就全看 30% 的标签契合了。
+PERF_LOW, PERF_HIGH = 64.0, 98.0
 
 _STATS_CACHE: dict[str, dict] = {}
 
@@ -210,9 +212,18 @@ def _raw_score(
     aug: Augment, champ: Champion | None, owned: list[Augment],
     stats: dict, gstats: dict, offset: float = 0.0,
 ) -> float:
-    base, _ = _effective_base(aug, champ, stats, gstats, offset)
+    base, row = _effective_base(aug, champ, stats, gstats, offset)
     fit = _fit_score(aug, champ)
     syn, _ = _synergy_score(aug, owned)
+    if row is not None:
+        # 有本英雄实测：分数只认实测表现。
+        #
+        # 为什么不让"契合"参与：它只看官方标签猜，是估算不是数据。叠角龙在龙王身上
+        # op.gg 表现分 96.9（全池第一），但官方只给了 utility 一个标签，按原来 30%
+        # 的权重一压，百分位直接掉到 34/286，永远拿不到"无敌"——而玩家凭直觉就知道
+        # "获得技能永久层数多 75%" 对靠叠层的龙王意味着什么。
+        # 协同仍然加分：它是"你已经拿了什么"的确定信息，不是猜的。
+        return base + 0.03 * syn
     return W_BASE * base + W_FIT * fit + W_SYNERGY * syn
 
 
@@ -277,10 +288,12 @@ def recommend(
     for aug in offered:
         row = _row_for(stats, champ, aug)
         g = gstats.get(aug.api)
-        base, _ = _effective_base(aug, champ, stats, gstats, offset)
+        base, row = _effective_base(aug, champ, stats, gstats, offset)
         fit = _fit_score(aug, champ)
         syn, notes = _synergy_score(aug, owned)
-        raw = W_BASE * base + W_FIT * fit + W_SYNERGY * syn
+        # 必须和 _percentiles 用同一个公式，否则"分数"和"排名基准"两套算法，
+        # 会出现"第 15 名却显示 79 分"这种事（之前就是这么错的）。
+        raw = _raw_score(aug, champ, owned, stats, gstats, offset)
         pct = _percentile(sorted_raw, raw) if sorted_raw else 50.0
 
         reasons = list(notes)

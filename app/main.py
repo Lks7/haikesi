@@ -149,6 +149,9 @@ class App:
         self._last_shown = 0.0
         self._cooldown = 0.0
         self._last_keys: frozenset | None = None
+        # 这一组卡已经"缺张"重试了几次。卡牌有入场/重随动画，中途那一帧经常只有
+        # 两个卡名、第三张还是个空框（4K 实测现场图就是这样），等半秒再扫就齐了。
+        self._partial = 0
         # ---- AI 解释 ----
         self._ai_mem: dict[str, dict[str, str]] = {}   # 指纹 -> {api: 解释}
         self._ai_flying = ""                           # 正在问的那一组
@@ -463,6 +466,7 @@ class App:
             if not LAYOUT_FILE.exists():
                 hint += f"\n还认不出来就按 {self.cfg.hotkey_calibrate} 存一张截图，把图发我调定位。"
             return self._msg(hint, "warn")
+        self._partial = 0
         return self._lines(cards, cost)
 
     def auto_tick(self) -> None:
@@ -491,6 +495,7 @@ class App:
         # 一张都不认才是真的没看到卡（或者不在选卡界面）。
         if err or not cards:
             self._empty_scans += 1
+            self._partial = 0
             # 连扫两次都看不到卡 = 已经选完了。三块贴卡提示立刻收掉：
             # 它们贴在屏幕中上部，卡没了还挂着会一直挡着看地图；
             # 大浮窗留在角落，玩家可能还要看出装，不动它。
@@ -501,15 +506,31 @@ class App:
             return
         self._empty_scans = 0
         if len(cards) < 2:
+            # 只认出一张时连卡组中心都定不准，不显示；也不重试，等下一轮整屏扫
+            self._partial = 0
             return
 
         key = frozenset(c.aug.api for c in cards)
         if key == self._last_keys and now - self._last_shown < 120:
             return
+
+        if len(cards) < 3 and self._partial < 3:
+            # 卡牌有入场/重随动画，中途那一帧经常只读到两个卡名，第三张还是个空框
+            # （4K 实测现场图就是这样：卡框在、标题和描述都还没渲染）。
+            # 这一轮先别弹"缺一张"的结果，0.5 秒后重扫，通常就齐了。
+            # 连试 4 次还不齐才认命，按已认出的张数显示。
+            self._partial += 1
+            self._cooldown = now + 0.5
+            self._last_auto = 0.0      # 绕开 auto_interval 的 2 秒节拍，半秒后就重来
+            return
+
+        self._partial = 0
         self._last_keys = key
         self._last_shown = now
-        # 卡面会停留好几秒。弹过之后先歇一会儿，别对着同一屏反复 OCR 白烧 CPU
-        self._cooldown = now + 6.0
+        # 卡面会停留好几秒，弹过之后歇一下，别对着同一屏反复 OCR 白烧 CPU。
+        # 原来是 6 秒——玩家重随完一组卡要干等 6 秒才看到新提示，这就是"识别慢"。
+        # 同一组本来就靠 key 去重，不会重复弹，所以这里只留一轮 OCR 的余量。
+        self._cooldown = now + 2.0
         log(f"自动认出 {len(cards)} 张：{'、'.join(c.aug.name for c in cards)}（{cost:.0f}ms）")
         self.emit(self._lines(cards, cost))
 
