@@ -772,11 +772,12 @@ class App:
         if not self.cfg.postgame_on or self._pg_busy:
             return
         duration = int(getattr(full, "game_time", 0) or 0) if full else 0
-        if not self._rounds:
-            log("局末：这局没扫到过强化卡，不生成战报")
-            return
         if duration and duration < 240:
             log(f"局末：只打了 {duration} 秒（秒退或重连），不记录")
+            return
+        if not self._rounds and not duration:
+            # 既没扫到过卡、也没抓到对局时长，说明这局什么都没读到，写出来也是空的
+            log("局末：这局没扫到强化卡，也没拿到对局时长，跳过战报")
             return
         self._pg_busy = True
         champ_key = full.me.champion_key if (full and full.me) else ""

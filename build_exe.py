@@ -128,9 +128,12 @@ def build() -> int:
     if out_dir.exists():
         prev_dir = DIST / f"_prev_{int(time.time())}"
         out_dir.rename(prev_dir)
-        dropped = trim_backups(keep=3)
-        if dropped:
-            print(f"已清理 {dropped} 个更旧的备份（保留最近 3 个回滚点）")
+        # 不在这里真删：一次删几百个文件会被安全策略直接打断进程，
+        # 那时旧包已经改名、新包还没生成，等于把 dist 弄空了。
+        # 清理走 `build_exe.py --trim`，由人确认后执行。
+        stale = sorted(DIST.glob("_prev_*"))[:-2]
+        if stale:
+            print(f"提示：dist 下还有 {len(stale)} 个更旧的备份，可用 `build_exe.py --trim` 清理")
 
     print("正在打包…")
     r = subprocess.run(args, cwd=str(ROOT))
