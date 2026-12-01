@@ -110,6 +110,8 @@ def _install_crash_log() -> None:
 
     def hook(exc_type, exc, tb):  # noqa: ANN001
         try:
+            if _CONSOLE_MIN:
+                set_console_minimized(False)   # 崩了就还原窗口，否则报错也看不见
             log("".join(traceback.format_exception(exc_type, exc, tb)).rstrip())
         except Exception:  # noqa: BLE001
             pass
@@ -127,6 +129,28 @@ def alert(text: str, title: str = "海克斯大乱斗助手") -> None:
 
 
 _MUTEX = None
+_CONSOLE_MIN = False
+
+
+def set_console_minimized(on: bool) -> None:
+    """把 run.bat 那个控制台窗口最小化 / 还原。
+
+    为什么必须做：run.bat 的控制台默认浮在屏幕左上，正好盖住左边两张卡的卡名——
+    OCR 读不到被盖住的部分，表现就是"有时候只认出 1 张卡"。这不是识别算法的问题，
+    是把日志窗口开在了取景框里。启动时最小化、退出或崩溃时还原，既不挡卡也不影响看报错。
+    """
+    global _CONSOLE_MIN
+    try:
+        hwnd = int(ctypes.windll.kernel32.GetConsoleWindow())
+    except Exception:  # noqa: BLE001
+        return
+    if not hwnd:
+        return
+    try:
+        ctypes.windll.user32.ShowWindow(hwnd, 6 if on else 9)  # SW_MINIMIZE / SW_RESTORE
+        _CONSOLE_MIN = on
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def is_admin() -> bool:
@@ -179,6 +203,7 @@ class App:
         self._ai_fp = ""                               # 当前浮窗是哪一组
         self._last_cards: list = []
         self._last_cost = 0.0
+        self._last_pass = 1            # 这一帧扫了几遍（1=只扫卡名带，>1=退回宽带了）
         self._miss_saved = 0.0
         self._last_payload: list[dict] | None = None   # 改字号后原样重画用
         self._frame_origin = (0, 0)   # 客户区在屏幕上的左上角，贴卡提示要用它换算
@@ -284,8 +309,16 @@ class App:
             log(f"定点补认：{res.best.name}（相似度 {res.score:.2f}，框 {rw}x{rh}）")
         return out
 
-    def _detect(self):
-        """抓一帧 → 找出这一轮的三张卡。返回 (cards, cost_ms, 错误文案)。"""
+    def _detect(self, thorough: bool = False):
+        """抓一帧 → 找出这一轮的三张卡。返回 (cards, cost_ms, 错误文案)。
+
+        thorough=True 是手动按【识别】时走的：认不全就一路放宽到整帧，慢但尽量给结果。
+        自动模式只走"卡名带 → 卡块带"，因为它在局内每 2 秒跑一次：
+          1) 卡名带命中就完事，4K 约 40ms；
+          2) 没凑齐三张才放宽一档（约 220ms）；
+          3) 一张都没认出来 = 这会儿没在选卡，直接返回，别再花 400ms 扫整屏——
+             自动识别每 2 秒跑一次，扫整屏会让游戏掉帧、控制条点着也发木。
+        """
         hwnd = capture.find_game_window()
         if not hwnd:
             return None, 0.0, "没找到对局窗口。确认游戏是【无边框】窗口模式，并且已经在局内。"
@@ -298,22 +331,38 @@ class App:
             return None, 0.0, f"抓屏失败：{exc}"
 
         t0 = time.perf_counter()
+        passes = 0
+        boxes: list = []
         try:
             # 一定是 recognize_frame（分竖条），不是 recognize_boxes：4K 整帧一次喂进去，
             # 卡名一个字都读不出来。原因见 ocr.py 里的注释。
-            boxes = ocr.recognize_frame(frame, w, h)
+            #
+            # 第一遍只扫卡名所在的那一条横带：像素只有整帧的三成，
+            # 实测 4K 240ms→37ms。绝大多数情况这一遍就够了。
+            boxes = ocr.recognize_frame(frame, w, h, band=ocr.TITLE_BAND)
+            passes = 1
+            cards = detect.find_cards(boxes, self.catalog, w, h)
+            if 0 < len(cards) < 3 or (thorough and not cards):
+                # 认到 1~2 张：缺的那张可能是卡名被 UI 缩放带出了窄带，铺开再扫一次。
+                boxes += ocr.recognize_frame(frame, w, h, band=ocr.CARD_BAND)
+                passes += 1
+                cards = detect.find_cards(boxes, self.catalog, w, h)
+            if thorough and len(cards) < 3:
+                # 手动点【识别】才值得整帧兜底（极端缩放、卡块贴边）。
+                boxes += ocr.recognize_frame(frame, w, h)
+                passes += 1
+                cards = detect.find_cards(boxes, self.catalog, w, h)
         except Exception as exc:  # noqa: BLE001
             return None, 0.0, f"OCR 出错：{exc}"
-        cards = detect.find_cards(boxes, self.catalog, w, h)
 
-        # 只有两张时定点补认：按已知两张的位置反推第三张在哪，只把那一小块
+        # 只有一两张时定点补认：按已知卡的位置反推缺的那张在哪，只把那一小块
         # 重新识别一次。整屏再扫一遍是没用的——切坏它的就是竖条切割线。
-        # 只认出一张时不补：那时连卡组在哪都定不下来，试几个方向的代价远大于收益。
-        if len(cards) == 2:
+        if 0 < len(cards) < 3:
             got = self._rescan_slots(frame, w, h, cards)
             if got:
                 cards = sorted(list(cards) + got, key=lambda c: c.box.cx)[:3]
         cost = (time.perf_counter() - t0) * 1000
+        self._last_pass = passes
 
         # 自动定位凑不齐时，退回"按标定框逐块识别"——小块识别更准，但要先标定过。
         # 定点补认已经试过还不行才走这条，并且张数封顶三张（多出来的一定是误认）。
@@ -457,7 +506,15 @@ class App:
                 "tone": "faint", "size": 12,
             })
         lines.extend(scoring.format_panel_lines(recs, reasons))
-        lines.append({"text": f"识别用时 {cost:.0f}ms", "tone": "faint", "size": 11})
+        # 分数是什么，必须写在脸上。原来只给"57分"，玩家既不知道分怎么来的，
+        # 也没法判断 57 和 62 差得值不值。这行和耗时合并，不多占高度。
+        extra = f"，扫了 {self._last_pass} 遍" if self._last_pass > 1 else ""
+        pool = f"本英雄 {len(self.catalog.augments)} 张强化" if champ else "全英雄通用"
+        lines.append({
+            "text": f"识别用时 {cost:.0f}ms{extra}　·　分数＝{pool}里的百分位",
+            "tone": "faint",
+            "size": 11,
+        })
         # 出装必须挂在英雄上，没有英雄就没有这条数据源。
         # 但"整块消失"会让人以为功能坏了，所以缺的时候也写清楚缺什么。
         if champ is not None:
@@ -519,7 +576,8 @@ class App:
             self.emit(self._lines(self._last_cards, self._last_cost))
 
     def scan(self) -> list[dict]:
-        cards, cost, err = self._detect()
+        # 手动触发（F6 / 点【识别】）值得多花时间：认不全就一路放宽到整帧。
+        cards, cost, err = self._detect(thorough=True)
         if err:
             self._last_tags = []      # 报错时不能让上一轮的三块还挂在卡上方
             return self._msg(err, "warn")
@@ -1344,7 +1402,14 @@ def main() -> int:
     if "--demo" in args:
         key = next((a.split("=", 1)[1] for a in args if a.startswith("--champion=")), "Aatrox")
         return app.demo(key)
-    return app.run(once="--once" in args, use_ui="--console" not in args)
+    if "--min-console" in args:
+        # run.bat 传进来的：先把日志窗口收进任务栏，别盖住卡名
+        set_console_minimized(True)
+    try:
+        return app.run(once="--once" in args, use_ui="--console" not in args)
+    finally:
+        if _CONSOLE_MIN:
+            set_console_minimized(False)
 
 
 if __name__ == "__main__":

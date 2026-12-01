@@ -420,7 +420,34 @@ def recommend(
         raw = _raw_score(aug, champ, owned, stats, gstats, offset, ldata, lwr)
         pct = _percentile(sorted_raw, raw) if sorted_raw else 50.0
 
-        reasons = list(notes)
+        # 理由要能直接回答"凭什么"。原来只在"契合度够高"时补一句话，
+        # 其余情况整行空着，玩家只看到一个 57 分——既不知道 57 是什么，
+        # 也不知道为什么它排在另外两张前面。
+        # 现在按数据来源给一句定量的话，再说契合，最后才是协同备注。
+        reasons: list[str] = []
+        perf_val = row.get("perf") if row else None
+        baseline = cmean if cmean is not None else None
+        if isinstance(perf_val, (int, float)) and baseline is not None:
+            d = float(perf_val) - baseline
+            # 不带英雄名：标题那行已经写了是谁，这里重复一遍会把理由挤成两行
+            if d >= 6:
+                reasons.append(f"实测比本英雄平均高 {d:.0f} 分")
+            elif d >= 2:
+                reasons.append(f"实测略高，+{d:.0f} 分")
+            elif d <= -6:
+                reasons.append(f"实测比本英雄平均低 {abs(d):.0f} 分")
+            elif d <= -2:
+                reasons.append(f"实测略低，{d:.0f} 分")
+            else:
+                reasons.append("实测和平均持平，看契合")
+        elif g:
+            reasons.append("这英雄少人拿，按全服均值估")
+        elif champ is not None:
+            reasons.append(f"全服都没数据，按{aug.rarity_cn}档估")
+
+        if fit >= 0.6 and champ is not None:
+            reasons.append(f"契合{aug.tag_cn}需求")
+        reasons.extend(notes)
         evidence: list[str] = []
         if row:
             perf = row.get("perf")
@@ -440,9 +467,6 @@ def recommend(
             lrow = local.row(ldata, champ.id, aug.api)
             if lrow:
                 evidence.append(f"本机 {lrow['picks']} 次拿了它，赢 {lrow['wins']} 次")
-
-        if fit >= 0.6 and champ is not None:
-            reasons.append(f"契合{champ.cn}的{aug.tag_cn}需求")
 
         out.append(
             Recommendation(
@@ -478,6 +502,9 @@ def format_panel_lines(recs: list[Recommendation], ai: dict[str, str] | None = N
 
     ai 给 {强化api: 一句话解释} 时，会挂到对应条目下面；没到货就只显示数据理由，
     这样 AI 慢或失败都不影响主内容出来。
+
+    理由一行最多两条，用" · "隔开：分号在窄屏上容易被看成句子的一部分，
+    圆点更像并列关系，扫一眼就知道是"两个独立的依据"。
     """
     ai = ai or {}
     out: list[dict] = []
@@ -491,7 +518,7 @@ def format_panel_lines(recs: list[Recommendation], ai: dict[str, str] | None = N
             }
         )
         if r.reasons:
-            out.append({"text": "     " + "；".join(r.reasons[:2]), "tone": "reason", "size": 12})
+            out.append({"text": "     " + " · ".join(r.reasons[:2]), "tone": "reason", "size": 12})
         why = ai.get(r.aug.api)
         if why:
             out.append({"text": "     " + why, "tone": "ai", "size": 12})

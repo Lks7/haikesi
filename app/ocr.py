@@ -136,8 +136,71 @@ def recognize_boxes(bgra: bytes, w: int, h: int) -> list[OcrBox]:
 STRIP_W = 1280
 STRIP_OVERLAP = 64
 
+# 卡牌只占屏幕中间一条。OCR 的耗时几乎完全跟像素数成正比，而卡名一定在
+# 这一条里（4K 原生实测：卡名中心 ≈ 0.40h，卡顶 ≈ 0.17h，卡底 ≈ 0.61h）。
+# 只扫这一条，像素少一半多，同样的结果快一倍以上。
+# CARD_BAND 给宽一点当兜底：UI 缩放、不同分辨率下卡块会上下浮，宁多扫不漏。
+CARD_BAND = (0.10, 0.78)
+# TITLE_BAND 只罩住卡名那一行。先扫它，凑齐三张就结束——绝大多数情况
+# 40~60ms 就能出结果，不用等整块卡区。
+TITLE_BAND = (0.30, 0.52)
 
-def recognize_frame(bgra: bytes, w: int, h: int) -> list[OcrBox]:
+# 同一个 OcrEngine 实例不允许并发（Second RecognizeAsync 会直接抛
+# "Another RecognizeAsync operation is already running"），所以竖条并行
+# 必须每个线程一个实例。建实例有开销，缓存起来复用。
+_ENGINES: list = []
+
+
+def _engine_pool(n: int) -> list:
+    """拿 n 个可用的引擎实例；建不出来就退回主引擎（串行也能跑）。"""
+    global _ENGINES
+    main = _load()
+    if main is None:
+        return []
+    try:
+        from winrt.windows.globalization import Language
+        from winrt.windows.media.ocr import OcrEngine
+
+        while len(_ENGINES) < n:
+            eng = OcrEngine.try_create_from_language(Language("zh-Hans-CN"))
+            if eng is None:
+                break
+            _ENGINES.append(eng)
+    except Exception:  # noqa: BLE001
+        return [main] * n
+    return _ENGINES[:n] or [main] * n
+
+
+async def _recognize_many_async(engines: list, jobs: list[tuple[bytes, int, int]]):
+    return await asyncio.gather(
+        *[recognize_async_one(engines[i % len(engines)], data, sw, sh) for i, (data, sw, sh) in enumerate(jobs)]
+    )
+
+
+async def recognize_async_one(engine, bgra: bytes, w: int, h: int):
+    return await _recognize_async(engine, bgra, w, h)
+
+
+def _band(frame: bytes, w: int, h: int, band: tuple[float, float] | None):
+    """按比例裁出中间一条，返回 (子图, 子图高, y 偏移)。"""
+    if not band:
+        return frame, h, 0
+    from .capture import crop
+
+    y0 = max(0, int(h * band[0]))
+    y1 = min(h, int(h * band[1]))
+    if y1 - y0 < h * 0.1:      # 比例写错了就老老实实扫整帧，别越裁越糟
+        return frame, h, 0
+    return crop(frame, w, 0, y0, w, y1 - y0), y1 - y0, y0
+
+
+def recognize_frame(
+    bgra: bytes,
+    w: int,
+    h: int,
+    band: tuple[float, float] | None = None,
+    parallel: bool = True,
+) -> list[OcrBox]:
     """整屏识别：横向切成竖条，逐条识别后把坐标拼回去。
 
     Windows 的 OCR 在"整屏游戏画面"上表现很差——卡名是白色小字贴在花哨的
@@ -146,28 +209,52 @@ def recognize_frame(bgra: bytes, w: int, h: int) -> list[OcrBox]:
 
     重叠一小段是为了避免一张卡正好落在切割线上被切成两半：
     重叠区的重复行由 detect 按强化 id 去重，不会重复推荐。
+
+    band 给了就只扫那一条横带（比例，0~1）。竖条之间用不同引擎实例并发，
+    4K 三条约 120ms，串行约 430ms。
     """
     engine = _load()
     if engine is None:
         raise RuntimeError(_IMPORT_ERROR or "OCR 不可用")
 
+    sub, sh, y_off = _band(bgra, w, h, band)
     n = 1 if w <= STRIP_W * 1.35 else max(2, min(4, int(round(w / STRIP_W))))
     if n == 1:
-        return _run_sync(engine, bgra, w, h)[1]
+        return [
+            OcrBox(text=b.text, x=b.x, y=b.y + y_off, w=b.w, h=b.h)
+            for b in _run_sync(engine, sub, w, sh)[1]
+        ]
 
     from .capture import crop
 
     step = w / n
-    out: list[OcrBox] = []
+    jobs: list[tuple[int, bytes, int]] = []
     for i in range(n):
         x0 = max(0, int(i * step) - (STRIP_OVERLAP if i else 0))
         x1 = min(w, int((i + 1) * step) + (STRIP_OVERLAP if i < n - 1 else 0))
-        sw = x1 - x0
-        if sw < 32:
+        if x1 - x0 < 32:
             continue
-        sub = crop(bgra, w, x0, 0, sw, h)
-        for b in _run_sync(engine, sub, sw, h)[1]:
-            out.append(OcrBox(text=b.text, x=b.x + x0, y=b.y, w=b.w, h=b.h))
+        jobs.append((x0, crop(sub, w, x0, 0, x1 - x0, sh), x1 - x0))
+
+    out: list[OcrBox] = []
+    if parallel and len(jobs) > 1:
+        pool = _engine_pool(len(jobs))
+        try:
+            results = asyncio.run(
+                _recognize_many_async(pool, [(data, sw, sh) for _x0, data, sw in jobs])
+            )
+        except Exception:  # noqa: BLE001
+            # 并发这条路不靠谱（某些系统上引擎不能多实例）就老实串行，
+            # 慢一点但不会整个识别失败。
+            results = [_run_sync(engine, data, sw, sh) for _x0, data, sw in jobs]
+        for (x0, _data, _sw), (_text, boxes) in zip(jobs, results):
+            for b in boxes:
+                out.append(OcrBox(text=b.text, x=b.x + x0, y=b.y + y_off, w=b.w, h=b.h))
+        return out
+
+    for x0, data, sw in jobs:
+        for b in _run_sync(engine, data, sw, sh)[1]:
+            out.append(OcrBox(text=b.text, x=b.x + x0, y=b.y + y_off, w=b.w, h=b.h))
     return out
 
 

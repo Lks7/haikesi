@@ -22,7 +22,7 @@ echo 启动中，屏幕上方会出现控制条。这个窗口留着看日志，关掉它程序就退出。
 echo.
 
 rem stderr 单独存一份：窗口一关，报错就再也找不回来了
-"%PY%" -m app.main %* 2>"%ERR%"
+"%PY%" -m app.main --min-console %* 2>"%ERR%"
 set "RC=%ERRORLEVEL%"
 echo.
 

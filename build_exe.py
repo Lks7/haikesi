@@ -50,7 +50,7 @@ DEFAULT_CONFIG = """{
   "overlay_y": -1,
   "overlay_pin": false,
   "auto_scan": true,
-  "auto_interval": 2.0,
+  "auto_interval": 1.0,
   "tags_on": true,
   "font_scale": 0.0,
   "postgame_on": true,
@@ -261,8 +261,9 @@ README_TXT = """海克斯大乱斗助手
 
 关于自动识别
 ------------
-自动模式每 2 秒扫一次屏幕（每次约 0.2~0.4 秒，4K 屏偏慢，可以改 data/config.json
-里的 auto_interval 调大）。认出三张卡后只弹一次，不会反复闪屏。
+自动模式每 1 秒扫一次屏幕（只扫卡牌所在的那一条横带，4K 约 40~60ms；
+认不全才放宽到整块卡区）。认出三张卡后只弹一次，不会反复闪屏。
+嫌它有动静就改 data/config.json 里的 auto_interval（单位秒）。
 觉得占性能就点横条上的【自动】关掉，改成手动按【识别】。
 
 浮窗会挡住鼠标点击（不然没法拖）。要是你更希望它能穿过去、鼠标直接点到游戏，

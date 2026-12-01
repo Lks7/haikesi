@@ -128,7 +128,8 @@ class Config:
     overlay_y: int = -1
     overlay_pin: bool = False      # True = 浮窗鼠标穿透（能拖会把点击吃掉，只在不需要拖时开）
     auto_scan: bool = True         # 自动识别：卡一刷出来就自己弹，不用按/点
-    auto_interval: float = 2.0     # 自动识别的间隔（秒）
+    auto_interval: float = 1.0     # 自动识别的间隔（秒）。一轮扫描现在是 40~60ms，
+                                   # 2 秒一轮会让"卡刷出来"这件事最多迟 2 秒才被看见
     font_scale: float = 0.0        # 浮窗字号倍数；0 = 按屏幕高度自动（1080p→1.0，4K→2.0）
     tags_on: bool = True           # 把推荐拆成三块贴在三张卡上方
     # ---- 局末评价 ----
@@ -206,6 +207,11 @@ def load(path: Path | None = None) -> Config:
         # 轮廓，很像窗口漏了）。240 是没人会主动设的值，直接当成新默认 255。
         if int(raw.get("alpha") or 0) == 240:
             cfg.alpha = 255
+        # 同理：老版本默认每 2 秒扫一次，那时候一轮要 430ms，所以必须拉长。
+        # 现在一轮只要 40~60ms，2 秒的轮询反而成了"识别慢"的主因。
+        # 2.0 是旧默认、没人会特意填这个数，直接跟到新默认 1.0。
+        if abs(float(raw.get("auto_interval") or 0.0) - 2.0) < 1e-6:
+            cfg.auto_interval = 1.0
     return cfg
 
 
