@@ -22,6 +22,19 @@ data/run.log
 data/matches.jsonl
 data/local_stats.json
 
+# 联网运行时文件：服务器地址 + 共享 token、已上传记录、社区统计缓存
+data/net.json
+data/update_state.json
+data/uploaded.json
+data/community_stats.json
+deploy/net.json
+
+# 服务端运行时数据：配置里有 token，public 是 3MB 数据副本，state 是 SQLite
+server/config.json
+server/public/
+server/state/
+server/*.log
+
 # 编辑器
 .vscode/
 .idea/

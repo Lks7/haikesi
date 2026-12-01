@@ -17,6 +17,7 @@ from pathlib import Path
 from .catalog import Augment, Catalog, Champion
 from .config import DATA
 
+from . import community  # noqa: E402  社区样本（别人打出来的局），补 op.gg 的空白
 from . import local  # noqa: E402  本机实测样本，用来补 op.gg 的缺口
 
 RARITY_BASE = {"silver": 0.50, "gold": 0.62, "prismatic": 0.80, "event": 0.55, "special": 0.55}
@@ -272,7 +273,7 @@ def _effective_base(
             mixed, w = local.blend(float(perf), lrow, lwr)
             if w > 0:
                 base = _base_score(aug, {**row, "perf": mixed})
-        return base, row
+        return _apply_community(base, champ, aug), row
 
     g = gstats.get(aug.api)
     if g:
@@ -292,7 +293,26 @@ def _effective_base(
         base_local = max(0.0, min(1.0, (perf_local - PERF_LOW) / (PERF_HIGH - PERF_LOW)))
         w = local.weight(lrow["picks"])
         base = base * (1 - w) + base_local * w
-    return base, None
+    return _apply_community(base, champ, aug), None
+
+
+def _apply_community(base: float, champ: Champion | None, aug: Augment) -> float:
+    """社区样本：别人打出来的胜率，按样本量轻轻混进来。
+
+    放在最后而不是替代 op.gg：op.gg 是几万局的聚合，社区是几十到几百局，
+    后者只该在"op.gg 没有这个英雄的这条强化"时补位，以及做小幅修正。
+    """
+    if champ is None:
+        return base
+    hit = community.perf_for(champ.key, aug.api)
+    if not hit:
+        return base
+    perf, picks = hit
+    w = community.weight(picks)
+    if w <= 0:
+        return base
+    scaled = max(0.0, min(1.0, (perf - PERF_LOW) / (PERF_HIGH - PERF_LOW)))
+    return base * (1 - w) + scaled * w
 
 
 def _raw_score(

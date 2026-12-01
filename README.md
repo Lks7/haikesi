@@ -41,6 +41,8 @@
   显示后的冷却 6 秒 → 2 秒。
 - **能正常退出了**：控制条最右红色【退出】，3 秒内连点两下确认，不再是一个认不出的灰 ×。
 - **调字号不再压住卡面**：贴卡块改按底边锚点重排，放大字号后仍贴在卡上沿。
+- **能发给别人了**：静态数据自动更新、对局匿名上传、服务端聚合（`server/`，纯标准库）；
+  打包加 `--share` 会清掉你的 AI Key 和本机战绩，生成一个干净 zip。
 
 ## 现在什么能用
 
@@ -60,6 +62,8 @@
 | **常驻控制条（点击识别）** | ✅ 置顶、不抢焦点、可拖动、截图不可见；热键被拦时的兜底入口 |
 | **自动识别（不用按任何键）** | ✅ 每 2 秒扫一次，三张认全才弹，同一组只弹一次 |
 | **局末战报 + 本机样本回补** | ✅ 直接读客户端战绩（十人全套，启动时还会补最近 20 局），四段评价，样本够才进打分 |
+| **数据自动更新** | ✅ 启动后比对 manifest，只下变化的文件（哈希 + 签名校验，坏了回滚） |
+| **社区样本** | ✅ 匿名上传对局（只有英雄/强化/胜负），服务端按 30 次选择的门槛聚合成 `community.json` |
 | **打包 exe** | ✅ onedir，双击即用，数据外置可改 |
 | 已拿强化的协同 | ❌ 2999 读不到，当前按"空"计算 |
 
@@ -125,6 +129,56 @@ op.gg 的国服召唤师页实测 404），所以"直接上 op.gg 查这局"这�
 `fetch_builds.py` 会把页面缓存到 `data/raw/build_cache/`（24 小时），重跑不会重复请求；
 解析到 0 条时会明确报「页面结构可能变了」，不会静默写进空数据。
 
+### 分发给别人：静态数据不用每人重拉
+
+`dist/ARAMHelper/data/` 里已经带了一份完整的统计（约 2.9MB），别人装上就能用，
+不会去 op.gg 抓任何东西。只有补丁更新时需要换数据，两条路：
+
+| 方式 | 适用 | 做法 |
+|---|---|---|
+| 直接发新包 | 几个人、懒得上服务器 | 重新打包，或只替换对方 `data/*.json` |
+| **自动更新**（已实现） | 有服务器 | 客户端启动 8 秒后比对 `manifest.json`，只下 sha256 变了的文件 |
+
+自动更新的硬规则在 `app/updater.py`：只碰 `augments / augment_stats / builds / items / champions`
+和 `icons.zip`，**配置、战绩、本机样本、标定文件永远不在白名单里**；下载到 `.tmp`，
+校验 sha256 + JSON 结构通过才 `os.replace`，旧文件留一份在 `data/.bak/`；
+断网/坏包/签名不对都只写一行日志，游戏里不会被打断。数据下完后不立刻换，
+等"不在对局、没在识别"时才重建 Catalog，免得同一轮分数突然跳变。
+
+### 匿名上传（默认开，`upload_on` 可关）
+
+局末把这一局**十个人**的「英雄 + 6 张强化 + 胜负」传上去，服务端按 `(patch, 英雄, 强化)`
+聚合，攒够 **30 次选择**才下发给客户端，权重 `n/(n+60)`、封顶 25%，不会压过 op.gg。
+
+- 传的字段只有 `champ / augs / win`，外加一个 `sha256(game_id)` 的短 id 用于去重；
+- **昵称、`#tag`、puuid、队伍、装备、KDA 一个都不传**，代码在 `app/telemetry.py` 的 `sanitize()`；
+- 已传的局记在 `data/uploaded.json`，不会重复；断网就留着下次补；
+- 关掉：`data/config.json` 里 `"upload_on": false`；不知道版本号时（`auto_update` 也关了）
+  上传会暂停，避免把不同补丁的数据混进一份统计。
+
+### 自己起一台服务
+
+`server/` 下是纯标准库实现（`http.server` + `sqlite3`），Ubuntu 22.04 自带 Python 就能跑，
+不用 pip / Docker / 数据库服务：
+
+```bash
+python3 server/app.py --init                 # 生成 config.json 和共享 token
+python3 server/publish.py --icons            # 把本机 data/ 发布成 public/ + manifest
+python3 server/app.py                        # 0.0.0.0:8787
+python3 server/aggregate.py --stats          # 看各版本收了多少局
+```
+
+接口：`/healthz`、`/v1/manifest.json`、`/v1/data/<name>`、`/v1/icons.zip`、
+`/v1/community.json`、`POST /v1/matches`。所有响应带 `X-Sign: sha256=HMAC`，
+客户端有 token 就验——挡的是运营商插广告，挡不了拆 exe 的人（共享口令的固有限制）。
+部署步骤（含 systemd、安全组、备份、换 token）见 [`server/部署.md`](server/部署.md)。
+
+客户端地址和 token 放在 `data/net.json`（不进 git，打包时从 `deploy/net.json` 拷入），
+`config.json` 里的 `data_url` / `upload_token` 可以临时覆盖。
+
+排查用 `ARAMHelper.exe --net-check`：不启动界面、不抓屏，只打一次服务器就退出，
+打印 manifest 结果、上传局数和当前地址。"数据不更新"先看这一行。
+
 
 ## 跑起来
 
@@ -143,8 +197,13 @@ cd aram-mayhem-helper
 ## 打包成 exe
 
 ```bash
-.venv/Scripts/python.exe build_exe.py
+.venv/Scripts/python.exe build_exe.py           # 产物：dist/ARAMHelper/
+.venv/Scripts/python.exe build_exe.py --share   # 再生成 dist/ARAMHelper-share.zip
 ```
+
+`--share` 是发给别人用的：清空 `ai_api_key`、删掉 `matches.jsonl` / `local_stats.json` /
+上传记录、把浮窗和控制条位置复位，但保留 `data/net.json`（服务器地址和 token 是大家共用的）。
+直接发 `dist/ARAMHelper` 的话，你的 AI Key 和战绩会一起发出去。
 
 产物在 `dist/ARAMHelper/`：`ARAMHelper.exe` + `data/` + `使用说明.txt`，约 28MB。
 
@@ -424,6 +483,11 @@ app/
   history.py     战绩 → 对局记录：摊平解析、按 game_id 去重、回补样本
   postgame.py    局末评价：解析结算/战绩 → 战报四段 → 落盘
   local.py       本机「英雄 × 强化」样本计数与收缩混合
+  netcfg.py      联网配置：data/net.json 优先，config 可覆盖
+  updater.py     数据热更新：manifest → sha256 → 原子替换，坏了回滚
+  telemetry.py   匿名上传：白名单脱敏 + uploaded.json 去重
+  community.py   社区统计：别人打出来的胜率，按样本量封顶 25%
+  version.py     客户端版本号（服务端 min_client 比对用）
   main.py        主流程
 build_exe.py     一键打包成 exe
 run_helper.py    打包入口
@@ -458,6 +522,14 @@ tools/
   probe_auto.py     验证自动识别只弹一次、关掉后不弹
   probe_postgame.py 局末评价离线全链路：解析 / 战报 / 降级 / 落盘 / 样本回补
   probe_history.py  直读客户端战绩：十人完整度 / 强化映射 / 队伍划分 / 去重
+  probe_updater.py  本地假服务跑热更新：只下变化的文件 / 坏包回滚 / 白名单
+  probe_telemetry.py 匿名上传：字段干净 / 去重 / 聚合门槛 / token 401
+server/
+  app.py         纯标准库 HTTP 服务：manifest / 数据 / 上传 / 聚合下发
+  db.py          SQLite：matches 去重 + lines 一人一强化一行
+  publish.py     把 data/ 发布成 public/ + manifest（算 sha256）
+  aggregate.py   手动重算 community.json / 看各版本收了多少
+  部署.md        82.156.79.115 的完整部署步骤
   probe_report_live.py 把战报弹到屏幕上量尺寸，确认不出屏、不被裁
   probe_lcu.py      检查本机客户端能不能读（lockfile / 认证 / 结算字段名）
   probe_calib.py    用真实对局截图复现 OCR 与定位
@@ -526,6 +598,11 @@ LCU 的 `cherry-augments.json` 里 `summaryDescription` **286 条全空**（中�
 - **出装不做动态调整**：只按 op.gg 的主路线给，不因为"你已经买了暴风之剑"而改口。装备合成路径要靠 Data Dragon 现算，算错就会让你重复购买，比不提示更糟。
 - **强化图标缺 30%**：op.gg 的 CDN 只覆盖大部分强化，少数（事件/占位类）没有图，浮窗会自动退化成纯文字。
 - **匹配覆盖率**：合成噪声下自信作答率 63%。真实对局字体清晰，应该高不少；如果实测偏低，先调 `layout.json` 把框框准。
+- **社区样本是慢变量**：单个「英雄 × 强化」要 30 次选择才下发，全英雄兜底要 200 次；
+  十几个人打一周也未必能覆盖几个冷门英雄。它在 op.gg 缺样本的地方才有存在感。
+- **共享 token 不是真正的安全边界**：exe 里有 token，拆开就能拿到。它只用于挡运营商改包和陌生人刷库，
+  真正敏感的东西（昵称、账号）压根没上传，所以泄露 token 最坏结果是有人灌假数据，服务端还有去重和限流。
+- **联网失败不影响任何本地功能**：更新、上传都是后台线程 + 静默失败，断网启动和最慢也就多等 3 秒超时。
 
 ## 下一步（按性价比排序）
 

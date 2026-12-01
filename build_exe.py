@@ -55,6 +55,10 @@ DEFAULT_CONFIG = """{
   "font_scale": 0.0,
   "postgame_on": true,
   "postgame_keep": 90.0,
+  "auto_update": true,
+  "upload_on": true,
+  "data_url": "",
+  "upload_token": "",
   "ai_base_url": "https://api.deepseek.com/v1",
   "ai_model": "deepseek-chat",
   "ai_api_key": "",
@@ -160,6 +164,17 @@ def build() -> int:
         if s.is_dir():
             shutil.copytree(s, data_out / d, dirs_exist_ok=True)
 
+    # 服务器地址与共享 token：来自仓库根目录的 deploy/net.json（不进 git），
+    # 没有就沿用上一版包里的。玩家想自己换地址，改 data/config.json 的 data_url 也能覆盖。
+    deploy_net = ROOT / "deploy" / "net.json"
+    old_net = (prev_dir / "data" / "net.json") if prev_dir else None
+    if deploy_net.exists():
+        shutil.copy2(deploy_net, data_out / "net.json")
+        print(f"已写入联网配置：{deploy_net}")
+    elif old_net and old_net.exists():
+        shutil.copy2(old_net, data_out / "net.json")
+        print("已继承上一版联网配置：data/net.json")
+
     # config.json：优先接上一版用户配置，没有才写默认。
     # 这里必须迁移——玩家在 F8 里填的 API Key、拖出来的浮窗位置、停留时长
     # 全都只存在于 data/config.json，打包时覆盖掉等于每次升级都让他重填一遍。
@@ -254,6 +269,19 @@ README_TXT = """海克斯大乱斗助手
 把 data\\config.json 里的 "overlay_pin" 改成 true，重启后浮窗就变成点击穿透的，
 代价是它又不能拖了。
 
+联网（可以关，不影响识别和战报）
+--------------------------------
+启动 8 秒后会做两件事，加起来只有几百 KB：
+
+1. 检查数据有没有新版（op.gg 统计随版本更新）。有新数据就自动换掉，不用重装；
+2. 把打完的对局匿名上传，用来汇总"这张强化在别人手里表现怎么样"。
+
+上传的只有：英雄、强化编号、胜负、一个对局编号的哈希。
+昵称、账号、装备、KDA 都不传，也不会上传任何截图。
+
+不想参与：把 data\\config.json 里的 "upload_on" 改成 false；
+不想自动更新：把 "auto_update" 改成 false。改完重启生效。
+
 关于 AI 解释（可选，不填也能用）
 --------------------------------
 按 F8 打开设置，最下面三栏填上就能开：
@@ -328,9 +356,55 @@ data\\run.log 会记录每次启动、热键注册、识别结果。
 """
 
 
+def make_share_package() -> Path:
+    """把已打好的包复制成一份能直接发人的干净包，并压成 zip。
+
+    为什么不能直接发 dist/ARAMHelper：
+      1. data/config.json 里可能有你自己的 AI Key（别人用会花你的额度）；
+      2. matches.jsonl / local_stats.json 是你自己的战绩，含昵称；
+      3. 浮窗位置、已上传记录、社区缓存对别人没有意义，还会带出你的使用痕迹。
+
+    net.json 要留着——服务器地址和共享 token 在它里面，这是所有人共用的。
+    """
+    src = DIST / APP_NAME
+    if not src.exists():
+        raise SystemExit(f"还没打包：{src} 不存在")
+    dst = DIST / f"{APP_NAME}-share"
+    shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(src, dst)
+
+    data = dst / "data"
+    for name in ("matches.jsonl", "local_stats.json", "update_state.json",
+                 "uploaded.json", "community_stats.json", "run.log"):
+        (data / name).unlink(missing_ok=True)
+
+    cfg_path = data / "config.json"
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg.update({
+            "ai_api_key": "",
+            "overlay_x": -1, "overlay_y": -1,
+            "panel_x": -1, "panel_y": -1,
+            "data_url": "", "upload_token": "",
+        })
+        cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001
+        print(f"配置清理失败（自己检查一下 ai_api_key）：{exc}")
+
+    zip_path = Path(shutil.make_archive(str(dst), "zip", root_dir=str(dst.parent), base_dir=dst.name))
+    size = zip_path.stat().st_size / 1024 / 1024
+    print(f"\n分享包：{zip_path}（{size:.1f} MB）")
+    print(f"目录：{dst}")
+    print("发这个 zip 就行；AI Key 已清空、你的战绩已移除、net.json 保留。")
+    return zip_path
+
+
 if __name__ == "__main__":
     if "--trim" in sys.argv:
         n = trim_backups(keep=3)
         print(f"清理了 {n} 个旧备份")
+        raise SystemExit(0)
+    if "--share" in sys.argv:
+        make_share_package()
         raise SystemExit(0)
     raise SystemExit(build())

@@ -1,0 +1,10 @@
+{
+  "token": "",
+  "port": 8787,
+  "public": "public",
+  "db": "state/aram.db",
+  "min_picks": 30,
+  "min_picks_global": 200,
+  "max_body": 1048576,
+  "aggregate_every": 900
+}

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import queue
 import random
 import sys
@@ -24,7 +25,7 @@ from . import build as build_data
 from . import capture, detect, game
 from . import ai as ai_mod
 from . import config as config_mod
-from . import lcu, local, history, match, ocr, postgame
+from . import lcu, local, history, match, netcfg, ocr, postgame, telemetry, updater
 from . import score as scoring
 from .catalog import Catalog
 from .config import Config
@@ -170,6 +171,9 @@ class App:
         self._last_full = None         # 2999 最后一帧（全员装备），局末兜底用
         self._report: list[dict] = []  # 最近一次战报，控制条【战报】要能重看
         self._pg_busy = False
+        # ---- 联网：数据热更新 + 匿名上传。都可关，失败不影响任何本地功能 ----
+        self._data_stale = False       # 拉到新版数据，等空场再重建 Catalog
+        self._last_push = 0.0
 
     # ---------- 小工具 ----------
     @staticmethod
@@ -763,6 +767,15 @@ class App:
             {"text": auto, "tone": "hot", "size": 12},
             {"text": "热键没反应就点顶部横条；这块结果浮窗可以直接拖动，位置会记住", "tone": "faint", "size": 12},
         ]
+        if netcfg.endpoint(self.cfg):
+            # 上传是默认开的，第一次启动就得让人看见，不能等他自己去翻文档
+            lines.append(
+                {
+                    "text": "联网：自动更新数据 + 匿名上传对局（只有英雄/强化/胜负，不含昵称）",
+                    "tone": "faint",
+                    "size": 11,
+                }
+            )
         if extra:
             lines.append({"text": extra, "tone": "hot", "size": 12})
         self.emit(lines, keep=7)
@@ -869,6 +882,65 @@ class App:
             self.sync_history(quiet=True)
         except Exception as exc:  # noqa: BLE001
             log(f"补历史失败：{exc}")
+
+    # ---------- 联网：数据更新 / 匿名上传 ----------
+    def _net_boot(self) -> None:
+        """晚 8 秒再联网：先让 OCR、浮窗、热键站稳，别抢启动那点时间。"""
+        time.sleep(8)
+        self._pull_data()
+        self._push_matches()
+
+    def _pull_data(self) -> None:
+        if not self.cfg.auto_update:
+            return
+        try:
+            res = updater.run(self.cfg)
+        except Exception as exc:  # noqa: BLE001
+            log(f"数据更新失败：{exc}")
+            return
+        if res.get("updated"):
+            self._data_stale = True
+            log(
+                f"数据已更新（{res.get('patch') or '?'}）：{'、'.join(res['updated'])}"
+                "，空场后自动生效"
+            )
+        elif res.get("note") and res["note"] not in ("已是最新", "刚检查过"):
+            log(f"数据更新：{res['note']}")
+        if res.get("community"):
+            log(f"社区统计：{res['community']} 条样本")
+
+    def _push_matches(self) -> None:
+        if not self.cfg.upload_on:
+            return
+        try:
+            sent, note = telemetry.flush(self.cfg)
+        except Exception as exc:  # noqa: BLE001
+            log(f"上传失败：{exc}")
+            return
+        if sent:
+            log(f"已上传 {sent} 局匿名战绩（{note}）")
+
+    def _tick_net(self) -> None:
+        now = time.time()
+        if self.cfg.upload_on and now - self._last_push > 1800:
+            self._last_push = now
+            threading.Thread(target=self._push_matches, daemon=True).start()
+        # 换数据只在"不在对局、没在识别"时做：同一轮里换表会让分数突然跳变
+        if self._data_stale and not self.busy and self.state is None and not self._pg_busy:
+            self._reload_data()
+
+    def _reload_data(self) -> None:
+        self._data_stale = False
+        try:
+            old = len(self.catalog.augments)
+            self.catalog = Catalog()
+            self.builds = build_data.BuildIndex()
+            log(
+                f"数据已重载：{old} → {len(self.catalog.augments)} 条强化，"
+                f"出装 {len(self.builds)} 个英雄"
+            )
+        except Exception as exc:  # noqa: BLE001
+            log(f"数据重载失败，继续用旧的：{exc}")
 
     def _build_report(self, full, rounds, champ_key, me_name) -> list[dict]:
         rec = None
@@ -1049,6 +1121,8 @@ class App:
         # 启动后补一次历史战绩：客户端一开就能把过去十几局的强化/出装收进来，
         # 不用等每一局打完。延迟几秒，别和 OCR 初始化抢那点时间。
         threading.Thread(target=self._startup_sync, daemon=True).start()
+        # 数据更新 + 匿名上传：同一个后台线程，晚 8 秒再开始（见 _net_boot）
+        threading.Thread(target=self._net_boot, daemon=True).start()
 
         if not use_ui:
             log("控制台模式：回车识别一次，q 退出。")
@@ -1156,6 +1230,7 @@ class App:
             # 自动识别走同一轮循环：主循环本来就每 0.25 秒醒一次，
             # 再开一个线程去抢 OCR 只会让两边打架，节流交给 auto_tick 自己判断。
             self.auto_tick()
+            self._tick_net()
 
         log("收到退出请求，正在关闭")
         if self.hotkeys:
@@ -1191,6 +1266,21 @@ def main() -> int:
         added, total, msg = history.sync(catalog, limit=20)
         log(msg)
         print(msg)
+        return 0
+
+    if "--net-check" in args:
+        # 控制台默认是 GBK，中文会变成乱码，先切成 UTF-8
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            pass
+        # 排查联网用的：不走界面、不抓屏，只打一次服务器就退出。
+        # 朋友装完说"数据不更新"，让他跑这个，把输出发过来就行。
+        res = updater.run(cfg, force=True)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        sent, note = telemetry.flush(cfg)
+        print(f"上传：{sent} 局（{note}）")
+        print(f"服务器：{netcfg.endpoint(cfg) or '（未配置 data/net.json）'}")
         return 0
 
     app = App(catalog, cfg)

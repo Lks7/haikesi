@@ -134,6 +134,11 @@ class Config:
     # ---- 局末评价 ----
     postgame_on: bool = True       # 打完一局自动生成战报（读结算数据 + 累加本机样本）
     postgame_keep: float = 90.0    # 战报浮窗停留秒数（结算界面通常看得完）
+    # ---- 联网（可选；地址和 token 默认从 data/net.json 读，见 netcfg.py）----
+    auto_update: bool = True       # 启动后检查一次数据更新（6 小时最多查一次）
+    upload_on: bool = True         # 匿名上传对局：只有英雄/强化/胜负，不含昵称
+    data_url: str = ""             # 服务器地址，空 = 用 data/net.json 里的
+    upload_token: str = ""         # 共享口令，空 = 用 data/net.json 里的
     # ---- AI 解释（可选；api_key 为空就整块不启用）----
     ai_base_url: str = "https://api.deepseek.com/v1"
     ai_model: str = "deepseek-chat"
