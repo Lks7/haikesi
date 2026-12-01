@@ -1,4 +1,4 @@
-# 海克斯大乱斗助手（v0.9 可直接玩）
+# 海克斯大乱斗助手（v0.9.1 可直接玩）
 
 进对局后**什么都不用按**：卡一刷出来，浮窗自己弹出来告诉你拿哪张强化 + 这个英雄的出门/鞋/核心装。
 
@@ -29,6 +29,17 @@
 # ② 生成静态预览：模拟对局画面 + 可切换 6 个英雄的网页
 .venv/Scripts/python.exe tools/demo.py      # -> demo/preview.html
 ```
+
+## 这版改了什么（v0.9 → v0.9.1）
+
+- **修掉"一进对局就闪退"**：轮次属性 `augment_round` 被挂在了 `FullState` 上，而调用方拿的是
+  `SelfState`，于是第一次扫到三张卡就 `AttributeError`，整个进程当场没了（窗口闪一下）。
+  属性归位到 `SelfState`，`FullState` 只做转发；主循环的 `auto_tick` 外面也加了兜底，
+  单次识别出错只记日志，不再带崩程序。
+- **闪退不再"什么都不留"**：`sys.excepthook` 会把未捕获异常写进 `data/run.log`。
+- **`run.bat` 改成看得见**：结束时 `pause`、stderr 单独存 `run_error.log`、缺 `.venv` 会提示
+  而不是直接关窗；单实例被拦时在控制台说明原因（退出码 3），不会只弹一个可能被游戏盖住的框。
+- **分享包重新生成**：`dist/ARAMHelper-share.zip`（11.6MB）。
 
 ## 这版改了什么（v0.8 → v0.9）
 
@@ -193,6 +204,9 @@ cd aram-mayhem-helper
 ```
 
 依赖已装在 `.venv` 里（只有 5 个 winrt 包，没有 OpenCV、没有 torch、没有 Electron）。
+
+源码方式也可以直接双击 `run.bat`：它会 `cd` 到脚本目录、缺 `.venv` 会提示、退出时 `pause`
+并把 stderr 落到 `run_error.log`——排查"闪退"时先看这个文件，再看 `data/run.log`。
 
 ## 打包成 exe
 

@@ -123,6 +123,24 @@ def main() -> int:
     cat = Catalog(tmp)
     ok = True
 
+    # 0) 启动路径回归：augment_round 曾经挂错在 FullState 上，而调用方拿的是
+    #    SelfState，一进对局扫到三张卡就 AttributeError，把整个进程带走——
+    #    玩家看到的就是"窗口闪一下就没了"。这里把字段归属和轮次规则锁死。
+    from app.game import FullState, SelfState
+
+    round_cases = [(1, 1), (6, 1), (7, 2), (10, 2), (11, 3), (15, 4), (18, 4)]
+    bad_rounds = [
+        (lv, SelfState(level=lv).augment_round, exp)
+        for lv, exp in round_cases
+        if SelfState(level=lv).augment_round != exp
+    ]
+    if bad_rounds:
+        print(f"  ✗ 轮次推算不对（等级, 实际, 应有）：{bad_rounds}")
+        ok = False
+    if FullState(me=SelfState(level=12)).augment_round != 3:
+        print("  ✗ FullState 没转发 augment_round")
+        ok = False
+
     # 1) 有对面强化
     raw = build_fake(cat, with_enemy_augments=True)
     rec = postgame.parse_lcu(raw, cat, my_name="测试玩家#0001", my_champion="AurelionSol")

@@ -44,6 +44,19 @@ class SelfState:
     allies: list[str] = field(default_factory=list)
     enemies: list[str] = field(default_factory=list)
 
+    @property
+    def augment_round(self) -> int:
+        """当前该选第几轮强化：开局 / 7 / 11 / 15 级，共 4 轮。
+
+        这条属性属于"我自己"的状态，所以挂在 SelfState 上（它才有 level）。
+        之前误挂在 FullState 上又照着 SelfState 的字段写，一进对局就抛
+        AttributeError 把整个进程带走。
+        """
+        for idx, lv in enumerate((7, 11, 15), start=2):
+            if self.level < lv:
+                return idx - 1
+        return 4
+
 
 @dataclass
 class PlayerSnap:
@@ -86,11 +99,8 @@ class FullState:
 
     @property
     def augment_round(self) -> int:
-        """当前该选第几轮强化：开局 / 7 / 11 / 15 级，共 4 轮。"""
-        for idx, lv in enumerate((7, 11, 15), start=2):
-            if self.level < lv:
-                return idx - 1
-        return 4
+        """转发到本人状态，留着给"拿到整局快照"的调用方用。"""
+        return self.me.augment_round
 
 
 def champion_key_of(player: dict) -> str:

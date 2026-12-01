@@ -20,6 +20,7 @@ import random
 import sys
 import threading
 import time
+import traceback
 
 from . import build as build_data
 from . import capture, detect, game
@@ -97,6 +98,24 @@ def log(msg: str) -> None:
             f.write(line + "\n")
     except Exception:  # noqa: BLE001
         pass
+
+
+def _install_crash_log() -> None:
+    """未捕获异常先落一份到 data/run.log 再退出。
+
+    双击 exe / 双击 run.bat 时控制台一闪就没了，traceback 只留在屏幕上零点几秒，
+    等于什么都没留下。写进日志至少事后能查——上次那个 augment_round 的
+    AttributeError 就是靠这个思路才定位到的。
+    """
+
+    def hook(exc_type, exc, tb):  # noqa: ANN001
+        try:
+            log("".join(traceback.format_exception(exc_type, exc, tb)).rstrip())
+        except Exception:  # noqa: BLE001
+            pass
+        sys.__excepthook__(exc_type, exc, tb)
+
+    sys.excepthook = hook
 
 
 def alert(text: str, title: str = "海克斯大乱斗助手") -> None:
@@ -1229,8 +1248,18 @@ class App:
                     self._handle_ai(*payload)
             # 自动识别走同一轮循环：主循环本来就每 0.25 秒醒一次，
             # 再开一个线程去抢 OCR 只会让两边打架，节流交给 auto_tick 自己判断。
-            self.auto_tick()
-            self._tick_net()
+            # 这里必须兜住异常：主线程一旦抛出去，进程直接没了——玩家看到的就是
+            # "窗口闪一下就退"。捕捉到就记一行日志，下一轮接着跑。
+            try:
+                self.auto_tick()
+            except Exception as exc:  # noqa: BLE001
+                self._tick_errors = getattr(self, "_tick_errors", 0) + 1
+                if self._tick_errors <= 3:
+                    log(f"识别出错（第 {self._tick_errors} 次，已跳过）：{exc!r}")
+            try:
+                self._tick_net()
+            except Exception as exc:  # noqa: BLE001
+                log(f"联网任务出错（已跳过）：{exc!r}")
 
         log("收到退出请求，正在关闭")
         if self.hotkeys:
@@ -1244,7 +1273,35 @@ class App:
 
 def main() -> int:
     args = sys.argv[1:]
+    _install_crash_log()
     cfg = config_mod.load()
+
+    # 单实例检查放在最前面，而且必须在控制台也喊一声：
+    # 从 run.bat 双击进来时，弹窗常被游戏盖住，控制台一关就什么都看不见，
+    # 玩家只会觉得"闪退"。这里打完字再弹窗，窗口关了也有据可查。
+    headless = any(a in args for a in ("--setup", "--history", "--net-check", "--demo", "--once"))
+    if not headless and not claim_single_instance():
+        msg = (
+            "已经有一个实例在跑，这次启动直接退出。\n"
+            "控制条就在屏幕上方，按 F8 能打开设置。\n"
+            "想重开：点控制条最右的【退出】，或在任务管理器里结束 ARAMHelper.exe / python.exe。"
+        )
+        print(f"[!] {msg}")
+        try:
+            sys.stdout.flush()
+        except Exception:  # noqa: BLE001
+            pass
+        log("已有实例在运行，忽略这次启动")
+        # 有控制台就只用文字（run.bat 会在末尾 pause，看得见）；
+        # 没有控制台（exe 双击）才弹窗，否则这个模态框会把脚本卡住。
+        try:
+            has_console = bool(ctypes.windll.kernel32.GetConsoleWindow())
+        except Exception:  # noqa: BLE001
+            has_console = True
+        if not has_console:
+            alert(msg)
+        return 3
+
     try:
         catalog = Catalog()
     except FileNotFoundError as exc:
@@ -1287,10 +1344,6 @@ def main() -> int:
     if "--demo" in args:
         key = next((a.split("=", 1)[1] for a in args if a.startswith("--champion=")), "Aatrox")
         return app.demo(key)
-    if "--once" not in args and not claim_single_instance():
-        log("已有实例在运行，忽略这次启动")
-        alert("已经在运行了。\n屏幕上方的面板就是它，按 F8 可以打开设置。")
-        return 0
     return app.run(once="--once" in args, use_ui="--console" not in args)
 
 

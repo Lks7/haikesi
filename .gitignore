@@ -12,6 +12,11 @@ build*.log
 # 抓取缓存（100MB+）与调试截图（含整屏对局画面）
 data/raw/
 data/debug/
+data/.icons_old/
+data/.icons_new/
+
+# run.bat 的 stderr 落盘：闪退排查用，不该进库
+run_error.log
 
 # 本机配置：里面会存 API Key、浮窗位置、标定结果，不能提交
 data/config.json
