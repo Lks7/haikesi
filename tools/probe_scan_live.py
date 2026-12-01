@@ -94,7 +94,11 @@ def main() -> int:
     rc = wintypes.RECT()
     user32.GetWindowRect(ov.hwnd, ctypes.byref(rc))
     w, h = rc.right - rc.left, rc.bottom - rc.top
+    # 浮窗默认设了"截图排除"（0x11），不先放开抓到的是它背后的桌面
+    user32.SetWindowDisplayAffinity(ov.hwnd, 0)
+    time.sleep(0.25)
     frame = bytes(capture.grab(rc.left, rc.top, w, h))
+    user32.SetWindowDisplayAffinity(ov.hwnd, 0x00000011)
     OUT.mkdir(parents=True, exist_ok=True)
     png = OUT / "scan_panel.png"
     capture.save_bgra_png(str(png), frame, w, h)
