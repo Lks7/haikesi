@@ -310,11 +310,12 @@ def _norm(lines) -> list[dict]:
                     "color": ln.get("color", 0xE8E8EC),
                     "size": ln.get("size", 14),
                     "icon": Path(ln["icon"]) if ln.get("icon") else None,
+                    "bold": bool(ln.get("bold")),
                 }
             )
         else:
             text, color, size = ln
-            out.append({"text": text, "color": color, "size": size, "icon": None})
+            out.append({"text": text, "color": color, "size": size, "icon": None, "bold": False})
     return out
 
 
@@ -498,7 +499,10 @@ class Overlay:
 
     def _line_font(self, line: dict):
         px = self._px(line["size"])
-        # 15 号以上（标题、推荐主行）加一档字重，扫一眼就能分出主次
+        # 15 号以上（标题、推荐主行）加一档字重，扫一眼就能分出主次；
+        # 标了 bold 的（分数）再上一档，大字号下才不显得虚。
+        if line.get("bold"):
+            return self._font(px, 700)
         return self._font(px, 600 if px >= self._s(15) else 400)
 
     def set_scale(self, value: float) -> float:
@@ -986,3 +990,6 @@ DIM = color(120, 120, 132)
 RED = color(240, 130, 120)
 ASH = color(176, 124, 118)   # "拉完了"：暗暖灰，明显弱化但不刺眼
 BLUE = color(138, 195, 255)   # AI 解释行：和金色标题、青色高分区分开
+# 分数专用金：比标题的 GOLD 更饱和，配大字号，扫一眼最先落在它上面。
+# 不用 GOLD_HOT——那个偏白，放大后发飘，反而不像"金"。
+SCORE_GOLD = color(255, 198, 46)

@@ -20,6 +20,9 @@ sys.path.insert(0, str(ROOT))
 
 from app import capture, detect, ocr, score  # noqa: E402
 from app.catalog import Catalog  # noqa: E402
+# 颜色必须和主程序同一套：贴卡以前漏了 tone->color 的转换，
+# 预览图若自己另配一份，就会"图上好看、实际白字"。
+from app.main import paint  # noqa: E402
 from app.overlay import ASH, GOLD_HOT, TEAL, WHITE, _norm  # noqa: E402
 from app.tags import CardTags, GAP_ABOVE_CARD  # noqa: E402
 from tools.diag_cards import load_png  # noqa: E402
@@ -103,7 +106,7 @@ def main() -> int:
     for card, (cx, top_y, box_w) in zip(sorted(cards, key=lambda d: d.box.cx),
                                         detect.tag_slots(cards, w)):
         r = by_api[card.aug.api]
-        lines = score.format_tag_lines(r, None, box_w)
+        lines = paint(score.format_tag_lines(r, None, box_w))
         items.append((cx, top_y, box_w, lines, ACCENT.get(r.verdict, ASH), r.invincible))
 
     print(f"\n卡顶 y / 盒宽 / 字号倍数 {tags._tags[0].scale:.2f}：")

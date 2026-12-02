@@ -511,12 +511,15 @@ def format_panel_lines(recs: list[Recommendation], ai: dict[str, str] | None = N
     for r in recs:
         out.append(
             {
-                "text": f"{r.verdict}　{r.aug.name}　{r.score:.0f}分",
+                "text": f"{r.verdict}　{r.aug.name}",
                 "tone": VERDICT_TONE.get(r.verdict, "rec"),
                 "size": 15,
                 "icon": r.aug.icon_path,
             }
         )
+        # 分数单开一行：混在结论词后面当 15 号白字，三块并排时根本比不出大小。
+        # 金色 + 加粗 + 大字号，视觉上先看到分，再回头看理由。
+        out.append({"text": f"{r.score:.0f} 分", "tone": "score", "size": 21, "bold": True})
         if r.reasons:
             out.append({"text": "     " + " · ".join(r.reasons[:2]), "tone": "reason", "size": 12})
         why = ai.get(r.aug.api)
@@ -566,10 +569,14 @@ def format_tag_lines(rec: Recommendation, ai: str | None = None, width_hint: int
         }
     ]
 
-    bits = [f"{rec.score:.0f}分"]
-    if rec.perf is None:
-        bits.append("数据估")
-    out.append({"text": " · ".join(bits), "tone": "reason", "size": 12})
+    # 分数独占一行、金色加粗放大：贴卡块只有一张卡那么宽，这行是唯一
+    # "不用读字就能比大小"的地方，比塞在理由里当 12 号小字有用得多。
+    # 数据不足直接标在分数后面——单开一行会把三块撑高，底边虽然齐，
+    # 顶边就跟着参差不齐了。
+    mark = "（估算）" if rec.perf is None else ""
+    out.append(
+        {"text": f"{rec.score:.0f} 分{mark}", "tone": "score", "size": 23, "bold": True}
+    )
 
     why = _brief_reason(rec, ai, width_hint)
     out.append({"text": why, "tone": "ai" if ai else "faint", "size": 12})

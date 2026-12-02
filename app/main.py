@@ -40,6 +40,7 @@ from .overlay import (
     GOLD_HOT,
     GREY,
     RED,
+    SCORE_GOLD,
     TEAL,
     WHITE,
     Overlay,
@@ -66,6 +67,7 @@ TONE = {
     "bad": ASH,
     "hot": TEAL,
     "rec": WHITE,
+    "score": SCORE_GOLD,   # 分数：大字号 + 金色，优先级高于结论词
     "reason": GREY,
     "ai": BLUE,
     "label": DIM,
@@ -81,6 +83,25 @@ TAG_ACCENT = {
     scoring.VERDICT_OK: WHITE,
     scoring.VERDICT_BAD: ASH,
 }
+
+
+def paint(lines: list[dict]) -> list[dict]:
+    """语义 tone -> 颜色。渲染层只认 color，业务层只写 tone。
+
+    贴卡块以前漏了这一步：`format_tag_lines` 给的是 tone，而 `Overlay._norm`
+    只认 color，结果三行全是默认白字，结论词分不出档、分数也点不出来。
+    大浮窗和贴卡走同一个函数，就不会再各写一套。
+    """
+    return [
+        {
+            "text": ln["text"],
+            "color": TONE.get(ln.get("tone", "sub"), GREY),
+            "size": ln.get("size", 14),
+            "icon": ln.get("icon"),
+            "bold": bool(ln.get("bold")),
+        }
+        for ln in lines
+    ]
 
 
 def log(msg: str) -> None:
@@ -550,7 +571,7 @@ class App:
             r = by_api.get(card.aug.api)
             if r is None:
                 continue
-            lines = scoring.format_tag_lines(r, reasons.get(card.aug.api), box_w)
+            lines = paint(scoring.format_tag_lines(r, reasons.get(card.aug.api), box_w))
             # 顶部色条跟着结论走：金色 = 无敌（还会亮光晕），青 = 很合适，
             # 白 = 能用，暗 = 别拿。三块并排时一眼分出高下。
             accent = TAG_ACCENT.get(r.verdict, ASH)
@@ -661,15 +682,7 @@ class App:
             log(ln["text"])
         if self.overlay is None:
             return
-        payload = [
-            {
-                "text": ln["text"],
-                "color": TONE.get(ln.get("tone", "sub"), GREY),
-                "size": ln.get("size", 14),
-                "icon": ln.get("icon"),
-            }
-            for ln in lines
-        ]
+        payload = paint(lines)
         self._last_payload = payload
         seconds = keep if keep is not None else float(self.cfg.show_seconds)
         self.overlay.show(payload, seconds)
